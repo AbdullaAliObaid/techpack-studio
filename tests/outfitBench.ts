@@ -1,6 +1,7 @@
 // Run: npx tsx tests/outfitBench.ts [filter]   (outfit simulation speed, src/sim/outfit.ts)
-// Per case: build time, frames until the cloth sleeps (dressing and settling), ms per frame while dressing, and ms per
-// frame once settled but kept awake (as when the body moves), outfits next to their garments on their own.
+// Per case: build time, frames until the cloth sleeps (dressing and settling) and the time that took, ms per frame over
+// the first 150 frames (dressing), ms per frame once settled but kept awake (standing), and walking; outfits next to
+// their garments on their own.
 // PROF=1 also times the solver phases (ClothSim.phaseMs) and the contact binder.
 import { makePreset } from '../src/data/presets';
 import type { StyleId } from '../src/data/catalog';
@@ -13,12 +14,15 @@ import { styleEdits } from '../src/data/construction';
 import type { Project } from '../src/store';
 import { assemble, type Garment3D } from '../src/sim/setup';
 import { ClothSim } from '../src/sim/cloth';
+import { boneMatrices, invert, poseAt } from '../src/sim/pose';
 
 const body = DEFAULT_BODY;
 const f = bodyFrame(body);
 const mesh = meshField(calibratedField(body));
 const SP = Number(process.env.SP ?? 1.8);
 const AWAKE = 60;
+/** ms per frame is also given over the same first FIXED frames for every case (dressing), so the numbers compare */
+const FIXED = 150;
 let ids = 0;
 const project = (garment: StyleId): Project => {
   const pieces = makePreset(garment, body);
@@ -50,22 +54,31 @@ function run(label: string, make: (col: PosedCollider) => Garment3D | null) {
   const t1 = performance.now();
   const sim = G.sim;
   if (prof && sim.frameHook) { const h = sim.frameHook; sim.frameHook = () => { const t = performance.now(); h(); phases.frameHook = (phases.frameHook ?? 0) + performance.now() - t; }; }
-  let frames = 0;
-  while (!sim.sleeping && frames < 1200) { sim.step(); frames++; }
+  let frames = 0, tFix = 0;
+  while (!sim.sleeping && frames < 1200) { sim.step(); frames++; if (frames === FIXED) tFix = performance.now() - t1; }
+  // slept before FIXED frames: the rest of the fixed window costs nothing (as in the app)
+  if (!tFix) tFix = performance.now() - t1;
   const t2 = performance.now();
   const dressPh = { ...phases };
   for (const k of Object.keys(phases)) delete phases[k];
   sim.sleeping = false; sim.awake = true;
   for (let i = 0; i < AWAKE; i++) sim.step();
   const t3 = performance.now();
+  // walking (the body moves every substep)
+  for (let i = 0; i < AWAKE; i++) {
+    sim.substepHook = (k, n) => { const M = boneMatrices(f, poseAt('walk', (i + (k + 1) / n) / 60, f)); col.setPose(M, invert(M)); };
+    sim.step();
+  }
+  sim.substepHook = null;
+  const t4 = performance.now();
   sim.awake = false;
-  const per = (t2 - t1) / frames, awake = (t3 - t2) / AWAKE;
-  console.log(`${label.padEnd(34)} n ${String(sim.n).padStart(5)}  build ${(t1 - t0).toFixed(0).padStart(5)}ms  settle ${String(frames).padStart(4)} frames ${((t2 - t1) / 1000).toFixed(2).padStart(6)}s ${per.toFixed(1).padStart(6)}ms/f  awake ${awake.toFixed(1).padStart(6)}ms/f  contacts ${sim.contactCount}${sim.cull ? `  body queries skipped ${(100 * sim.cull.skipped / Math.max(1, sim.cull.skipped + sim.cull.made)).toFixed(0)}%` : ""}`);
+  const awake = (t3 - t2) / AWAKE;
+  console.log(`${label.padEnd(26)} n ${String(sim.n).padStart(5)}  build ${(t1 - t0).toFixed(0).padStart(5)}ms  settle ${String(frames).padStart(4)} frames ${((t2 - t1) / 1000).toFixed(2).padStart(6)}s  first ${FIXED} ${(tFix / FIXED).toFixed(1).padStart(6)}ms/f  awake ${awake.toFixed(1).padStart(6)}ms/f  walk ${((t4 - t3) / AWAKE).toFixed(1).padStart(6)}ms/f  contacts ${sim.contactCount}${sim.cull ? `  body queries skipped ${(100 * sim.cull.skipped / Math.max(1, sim.cull.skipped + sim.cull.made)).toFixed(0)}%` : ""}`);
   if (prof) {
     const fmt = (p: Record<string, number>, n: number) => Object.entries(p).map(([k, v]) => `${k} ${(v / n).toFixed(2)}`).join(', ');
     console.log(`    dress ms/f: ${fmt(dressPh, frames)}\n    awake ms/f: ${fmt(phases, AWAKE)}`);
   }
-  return { frames, per, awake, build: t1 - t0, total: (t2 - t1) };
+  return { frames, awake, build: t1 - t0, total: t2 - t1, fixed: tFix / FIXED };
 }
 
 const single = (g: StyleId) => (col: PosedCollider) => { const p = project(g); return assemble(p.garment, p.pieces, body, SP, col, p.edits); };

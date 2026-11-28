@@ -81,6 +81,15 @@ export class ClothSim {
   private hashFill = new Int32Array(0);
   private hashKey = new Int32Array(0);
   private hashCell = new Int32Array(0);
+  /** per constraint compliance / h^2 for the current substep length (worked out once per comp array: give sim.comp a
+   *  new array to change compliances) */
+  private alpha = new Float64Array(0);
+  private alphaH2 = 0;
+  private alphaComp: Float32Array | null = null;
+  /** strain limiting: when each particle was last moved and each edge last looked at (one running clock) */
+  private moved = new Float64Array(0);
+  private seen = new Float64Array(0);
+  private clock = 0;
   params: ClothParams;
   sleeping = false;
   /** keep simulating (body is moving) */
@@ -179,6 +188,14 @@ export class ClothSim {
     if (!this.good) this.good = pos.slice();
     if (this.frameHook) this.frameHook();
     const carryD = this.carry.length && this.carrySource ? (this.carryD ??= new Float32Array(n * 3)) : null;
+    // compliance over the substep squared, per constraint (the same every substep)
+    const nc = ca.length, maxMove = this.maxMove;
+    if (this.alpha.length !== nc || this.alphaH2 !== h2 || this.alphaComp !== comp) {
+      this.alpha = new Float64Array(nc);
+      for (let c = 0; c < nc; c++) this.alpha[c] = comp[c] / h2;
+      this.alphaH2 = h2; this.alphaComp = comp;
+    }
+    const alpha = this.alpha;
     for (let s = 0; s < this.substeps; s++) {
       if (this.substepHook) this.substepHook(s, this.substeps);
       for (let i = 0; i < n; i++) {
@@ -190,39 +207,52 @@ export class ClothSim {
       }
       if (carryD) this.carryStep(carryD);
       // one Gauss-Seidel pass over all constraints
-      for (let c = 0; c < ca.length; c++) {
-        const a = ca[c] * 3, b = cb[c] * 3;
-        const wa = invMass[ca[c]], wb = invMass[cb[c]];
+      for (let c = 0; c < nc; c++) {
+        const ia = ca[c], ib = cb[c], a = ia * 3, b = ib * 3;
+        const wa = invMass[ia], wb = invMass[ib];
         const w = wa + wb;
         if (!w) continue;
         const dx = pos[b] - pos[a], dy = pos[b + 1] - pos[a + 1], dz = pos[b + 2] - pos[a + 2];
         const L = Math.sqrt(dx * dx + dy * dy + dz * dz);
         const C = L - rest[c];
         if (L < 1e-7) continue;
-        let lam = -C / (w + comp[c] / h2);
-        if (lam > this.maxMove) lam = this.maxMove; else if (lam < -this.maxMove) lam = -this.maxMove;
+        let lam = -C / (w + alpha[c]);
+        if (lam > maxMove) lam = maxMove; else if (lam < -maxMove) lam = -maxMove;
         const ix = (dx / L) * lam, iy = (dy / L) * lam, iz = (dz / L) * lam;
         pos[a] -= ix * wa; pos[a + 1] -= iy * wa; pos[a + 2] -= iz * wa;
         pos[b] += ix * wb; pos[b + 1] += iy * wb; pos[b + 2] += iz * wb;
       }
-      // strain limiting: fabric can only stretch so far, clamp edges past their limit
-      for (let it = 0; it < this.limitPasses; it++) {
-        const ms = this.maxStrain;
-        let clamped = false;
-        for (let c = 0; c < this.nStretch; c++) {
-          const a = ca[c] * 3, b = cb[c] * 3;
-          const dx = pos[b] - pos[a], dy = pos[b + 1] - pos[a + 1], dz = pos[b + 2] - pos[a + 2];
-          const L2 = dx * dx + dy * dy + dz * dz;
-          const Lmax = rest[c] * (1 + ms[c]);
-          if (L2 <= Lmax * Lmax) continue;
-          const L = Math.sqrt(L2);
-          const corr = (L - Lmax) / L / 2;
-          pos[a] += dx * corr; pos[a + 1] += dy * corr; pos[a + 2] += dz * corr;
-          pos[b] -= dx * corr; pos[b + 1] -= dy * corr; pos[b + 2] -= dz * corr;
-          clamped = true;
+      // strain limiting: fabric can only stretch so far, clamp edges past their limit. After the first pass an edge is
+      // only looked at again if one of its ends was moved since it was last looked at (it can not be past its limit
+      // otherwise), which gives the same result for a fraction of the work.
+      {
+        const ms = this.maxStrain, ns = this.nStretch;
+        if (this.moved.length !== n) this.moved = new Float64Array(n);
+        if (this.seen.length !== ns) this.seen = new Float64Array(ns);
+        const moved = this.moved, seen = this.seen;
+        let clock = this.clock;
+        for (let it = 0; it < this.limitPasses; it++) {
+          let clamped = false;
+          for (let c = 0; c < ns; c++) {
+            const ia = ca[c], ib = cb[c];
+            if (it > 0 && moved[ia] <= seen[c] && moved[ib] <= seen[c]) continue;
+            seen[c] = ++clock;
+            const a = ia * 3, b = ib * 3;
+            const dx = pos[b] - pos[a], dy = pos[b + 1] - pos[a + 1], dz = pos[b + 2] - pos[a + 2];
+            const L2 = dx * dx + dy * dy + dz * dz;
+            const Lmax = rest[c] * (1 + ms[c]);
+            if (L2 <= Lmax * Lmax) continue;
+            const L = Math.sqrt(L2);
+            const corr = (L - Lmax) / L / 2;
+            pos[a] += dx * corr; pos[a + 1] += dy * corr; pos[a + 2] += dz * corr;
+            pos[b] -= dx * corr; pos[b + 1] -= dy * corr; pos[b + 2] -= dz * corr;
+            moved[ia] = moved[ib] = ++clock;
+            clamped = true;
+          }
+          // nothing past its limit: the next passes would not change anything either
+          if (!clamped) break;
         }
-        // nothing past its limit: the next passes would not change anything either
-        if (!clamped) break;
+        this.clock = clock;
       }
       if (this.selfRadius > 0 && (s & 1) === 1) this.selfCollide();
       if (this.contactCount) this.contacts(sewing ? 0.6 : 0.15);

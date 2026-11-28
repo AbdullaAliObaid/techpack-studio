@@ -12,8 +12,12 @@
 //      lies over (inner layers dress first, the outer ones go on over them)
 //   5. every frame each outer garment point near an inner garment is bound to the inner triangle under it and kept
 //      OUTFIT_GAP on its outer side, with friction (ClothSim.contactIdx). The push is shared by mass between the point
-//      and the triangle, so both layers give way. Points of different garments also keep ClothSim.crossRadius apart
-//      in the self collision hash. Garments that never come close (a hat) just coexist.
+//      and the triangle, so both layers give way. A point keeps the triangle it was bound to while it still lies over
+//      it (warm start), and binds to the nearest layer under it first (a jacket to the shirt, the tee under that only
+//      where the shirt is not). Points of different garments also keep ClothSim.crossRadius apart in the self
+//      collision hash. Garments that never come close (a hat) just coexist.
+//   6. the outfit sleeps once its shape stops changing (ClothSim.settleWindow): pressed layers shiver in place too
+//      much for the speed test singles sleep by.
 
 import type { Project } from '../store';
 import { migrateGarment, styleById, type Category } from '../data/catalog';

@@ -1,5 +1,5 @@
 // Run: npx tsx tests/outfit.ts   (several garments worn together in one simulation, src/sim/outfit.ts)
-// Checks per outfit: no NaN, every garment stays on, the outer garment stays outside the inner one (share of outer
+// Checks per outfit: no NaN, it settles, every garment stays on, the outer garment stays outside the inner one (share of outer
 // points inside the inner garment's surface < 1%), a tucked hem stays inside the waistband, an untucked hem hangs over.
 import { makePreset } from '../src/data/presets';
 import type { StyleId } from '../src/data/catalog';
@@ -44,7 +44,8 @@ function report(label: string, O: Outfit3D, frames: number, ms: number, maxShare
   const P = O.sim.pos;
   let bad = 0;
   for (const v of P) if (!Number.isFinite(v)) bad++;
-  verdict(bad === 0 && O.sim.recoveries === 0, `${label}: ${O.sim.n} particles, ${frames} frames ${ms.toFixed(1)}ms/frame, NaN ${bad}, recoveries ${O.sim.recoveries}`);
+  // settles (sleeps) well before the frame cap: layers shivering in place used to keep it awake to the end
+  verdict(bad === 0 && O.sim.recoveries === 0 && frames < O.sim.sewFrames + 200, `${label}: ${O.sim.n} particles, ${frames} frames to settle (sewing ${O.sim.sewFrames}) ${ms.toFixed(1)}ms/frame, NaN ${bad}, recoveries ${O.sim.recoveries}`);
   // every garment where it belongs
   for (const g of O.garments) {
     let mx = -1e9, mn = 1e9;
@@ -230,6 +231,26 @@ if (!only || only === 'pull') {
   sim.grabV = -1; sim.pin(pv, false);
   const free = sim.invMass[pv] > 0;
   verdict(drift < 0.6 && free, `pinned point stays where it was pinned while the cloth is pulled (${drift.toFixed(2)} cm), unpinned it moves again`);
+}
+
+// ---- body query culling (src/sim/cull.ts) skips only queries that would miss: the cloth moves exactly as without ----
+if (!only || only === 'cull') {
+  console.log('\n== body query culling ==');
+  const run = (cull: boolean) => {
+    const col = new PosedCollider(mesh.grid, [f.ankleH + 6, f.crotchH + 1], f);
+    const O = assembleOutfit([item('jeans', 0), item('basic-tee', 1, 'out')], body, col, SP)!;
+    if (!cull) O.sim.cull = null;
+    for (let i = 0; i < 120; i++) O.sim.step();
+    O.sim.sleeping = false; O.sim.awake = true;
+    for (let i = 0; i < 30; i++) {
+      O.sim.substepHook = (k, n) => { const M = boneMatrices(f, poseAt('walk', (i + (k + 1) / n) / 60, f)); col.setPose(M, invert(M)); };
+      O.sim.step();
+    }
+    return { pos: O.sim.pos, skipped: O.sim.cull ? O.sim.cull.skipped / Math.max(1, O.sim.cull.skipped + O.sim.cull.made) : 0 };
+  };
+  const a = run(true), b = run(false);
+  let diff = 0; for (let i = 0; i < a.pos.length; i++) diff = Math.max(diff, Math.abs(a.pos[i] - b.pos[i]));
+  verdict(diff === 0 && a.skipped > 0.3, `culled body queries change nothing: ${(100 * a.skipped).toFixed(0)}% of queries skipped standing and walking, largest difference ${diff} cm`);
 }
 
 // ---- outfit summary for the tech pack ----
