@@ -61,7 +61,9 @@ async function main() {
   const r = importShareFile(sf, { fileName: 'shirt.techit', saveOutfit: (o) => saved.push(o) });
   ok('import re-ids the project', r.projects[0].id !== p.id && listProjects().some((q) => q.id === r.projects[0].id));
   ok('import marks it imported', r.projects[0].imported?.from === 'Sam' && r.projects[0].imported?.fileName === 'shirt.techit' && listImported().length === 1);
-  ok('import keeps the content', JSON.stringify({ ...r.projects[0], id: 0, updatedAt: 0, imported: 0 }) === JSON.stringify({ ...p, id: 0, updatedAt: 0, imported: 0 }) || JSON.stringify(r.projects[0].edits) === JSON.stringify(p.edits));
+  // the import runs the upgrade (style trims added once, defaults filled), so compare what the person made: key order aside
+  const sorted = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+  ok('import keeps the content', sorted(r.projects[0].edits!.attachments.filter((a) => !a.builtin)) === sorted(p.edits!.attachments.filter((a) => !a.builtin)) && sorted(r.projects[0].notes) === sorted(p.notes) && sorted(r.projects[0].pieces) === sorted(p.pieces));
   ok('outfit follows the new project id, missing project dropped', saved[0].items.length === 1 && saved[0].items[0].projectId === r.projects[0].id && saved[0].id !== 'o1');
   const r2 = importShareFile(sf, { fileName: 'shirt.techit' });
   ok('importing twice makes a second copy', r2.projects[0].id !== r.projects[0].id && listImported().length === 2);

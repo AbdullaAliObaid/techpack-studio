@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import TopBar from './components/TopBar';
 import PatternPane from './components/PatternPane';
 import Inspector from './components/Panels';
+import Boundary from './components/Boundary';
 import Viewport3D from './components/Viewport3D';
 import PieceFlow from './components/PieceFlow';
 import PhotoSheet from './components/PhotoSheet';
@@ -181,7 +182,7 @@ export default function App() {
           onPointerUp={() => (dragging.current = false)}
         >
           <div className="pane-slot pattern-slot" style={stacked ? { height: `${split}%` } : { width: `min(${split}%, calc(100% - 340px))` }}>
-            <PatternPane />
+            <Boundary label="pattern chart"><PatternPane /></Boundary>
           </div>
           <div className="dz-slot">
             <DesignLibrary />
@@ -197,11 +198,11 @@ export default function App() {
               (e.currentTarget.parentElement as HTMLElement).setPointerCapture(e.pointerId);
             }}
           />
-          <Viewport3D />
+          <Boundary label="3D view" className="b3d"><Viewport3D /></Boundary>
           <DesignSide />
           <TechPackPanel />
         </div>
-        <Inspector />
+        <Boundary label="side panel"><Inspector /></Boundary>
       </main>
       <PieceFlow />
       <PhotoSheet />

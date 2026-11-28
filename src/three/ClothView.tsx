@@ -95,6 +95,9 @@ function ClothView({ type, pieces, body, stretch, showBody, showGarment, skin, m
   const seq = useRef({ posted: 0, built: 0, phantom: false });
   const countPost = () => { if (seq.current.phantom) seq.current.phantom = false; else seq.current.posted++; };
   const wantFrame = useRef(false);
+  // the last build sent and how many optional features the retries have switched off (0 none, 1 finish, bands and edge trims, 2 also attachments)
+  const lastBuild = useRef<{ garment: unknown; pieces: unknown; body: unknown; spacing: number; edits: Edits } | null>(null);
+  const stripped = useRef(0);
   useLayoutEffect(() => { wantFrame.current = true; if (!seq.current.phantom && seq.current.posted === seq.current.built) { seq.current.posted++; seq.current.phantom = true; } useStore.getState().set({ garmentLoading: true }); invalidate(); }, [type, projectId]);
   useEffect(() => {
     if (!loading) return;
@@ -121,6 +124,27 @@ function ClothView({ type, pieces, body, stretch, showBody, showGarment, skin, m
     worker.onmessage = (e) => {
       const m = e.data;
       if (m.type === 'error') {
+        if (m.of === 'build' && lastBuild.current && stripped.current < 2) {
+          // one broken feature must not leave the body naked: build again without the optional features, the stored design stays as it is
+          const lb = lastBuild.current, level = ++stripped.current;
+          const e = lb.edits;
+          const off: string[] = [];
+          const next: Edits = { ...e };
+          if (level === 1) {
+            if (e.finish) { delete next.finish; off.push('wash and distressing'); }
+            if (e.bands?.length) { delete next.bands; off.push('stripe bands'); }
+            if (e.edgeTrims?.length) { delete next.edgeTrims; off.push('edge trims'); }
+          }
+          if (level === 2 || !off.length) {
+            stripped.current = 2;
+            if (e.attachments.length) { next.attachments = []; off.push('pockets, patches and trims'); }
+          }
+          if (off.length) {
+            worker.postMessage({ type: 'build', ...lb, edits: next, warm: false });
+            notify({ id: `sim-retry-${stripped.current}`, title: 'Some parts are turned off in the 3D view', body: `The 3D view could not build this design, so ${off.join(' and ')} ${off.length > 1 || off[0].endsWith('s') ? 'are' : 'is'} left out for now. Your design is not changed, and the tech pack still has them.`, tone: 'warn' });
+            return;
+          }
+        }
         if (m.of === 'build') { wantFrame.current = false; seq.current.built = seq.current.posted; setIf({ garmentLoading: false, draping: false, simStatus: `Could not simulate this garment: ${m.text}` }); notify({ id: 'sim-failed', title: 'This garment could not be simulated', body: `${m.text}. The 3D view shows the last good result. Change the pattern or fabric and press Re-drape.`, tone: 'error' }); }
         return;
       }
@@ -257,6 +281,8 @@ function ClothView({ type, pieces, body, stretch, showBody, showGarment, skin, m
       lastToken.current = redrape;
       lastType.current = type;
       countPost();
+      stripped.current = 0;
+      lastBuild.current = { garment: type, pieces, body, spacing: SPACING, edits: simEdits };
       worker.postMessage({ type: 'build', garment: type, pieces, body, warm, spacing: SPACING, edits: simEdits });
     }, first ? 0 : 160);
     return () => clearTimeout(t);

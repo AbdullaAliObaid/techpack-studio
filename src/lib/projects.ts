@@ -1,6 +1,9 @@
 import type { BodyPreset, Outfit, Project } from '../store';
 import { useStore } from '../store';
-import { migrateGarment } from '../data/catalog';
+import { droppedNotice } from '../components/notify';
+import { upgradeProject, type Upgrade } from '../store';
+import { addBackup, listBackups } from './backups';
+import { SCHEMA_VERSION } from './upgrade';
 import { FEMALE_BODY, MALE_BODY } from '../three/body';
 import { uid } from './units';
 
@@ -10,21 +13,29 @@ const KEY = 'techit.projects.v2';
 const LAST = 'techit.last.v2';
 
 // the parsed store is kept in memory, so an autosave serialises once instead of parsing every project first;
-// another tab writing the same storage drops the copy
-let cache: Record<string, Project> | null = null;
+// another tab writing the same storage drops the copy. Entries stay exactly as stored (raw): they are upgraded on the way
+// out (listProjects) and the raw copy is backed up before the first save over it.
+let cache: Record<string, unknown> | null = null;
+/** the stored text when the whole store could not be parsed; it is kept in the backups and never overwritten silently */
+let unreadable: string | null = null;
 if (typeof window !== 'undefined') window.addEventListener('storage', (e) => { if (e.key === KEY || e.key === null) cache = null; });
 
-function readAll(): Record<string, Project> {
+const WHOLE = '__all__';
+
+function readAll(): Record<string, unknown> {
   if (cache) return cache;
+  const text = localStorage.getItem(KEY);
   try {
-    cache = JSON.parse(localStorage.getItem(KEY) || '{}') as Record<string, Project>;
+    const v = JSON.parse(text || '{}');
+    cache = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
   } catch {
     cache = {};
+    if (text) { unreadable = text; addBackup(WHOLE, text); }
   }
   return cache;
 }
 
-function writeAll(all: Record<string, Project>) {
+function writeAll(all: Record<string, unknown>) {
   cache = all;
   try {
     localStorage.setItem(KEY, JSON.stringify(all));
@@ -33,12 +44,65 @@ function writeAll(all: Record<string, Project>) {
   }
 }
 
+// upgrade results are remembered per stored object, so Home does not repair every project on every visit
+const upgraded = new WeakMap<object, Upgrade>();
+function upgradeRaw(raw: unknown): Upgrade {
+  if (typeof raw !== 'object' || raw === null) return upgradeProject(raw);
+  let u = upgraded.get(raw);
+  if (!u) { u = upgradeProject(raw); upgraded.set(raw, u); }
+  return u;
+}
+
 export function listProjects(): Project[] {
-  return Object.values(readAll()).map((p) => ({ ...p, garment: migrateGarment(p.garment) })).sort((a, b) => b.updatedAt - a.updatedAt);
+  return Object.values(readAll()).flatMap((raw) => upgradeRaw(raw).project ?? []).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** What the upgrade removed from a stored project, by id (empty when nothing). */
+export function droppedOf(id: string): string[] {
+  const raw = readAll()[id];
+  return raw ? upgradeRaw(raw).dropped : [];
+}
+
+export interface BrokenProject { id: string; name: string; reason: string; json: string; hasBackup: boolean }
+
+/** Stored designs this version could not open, kept as they are so they can be restored or downloaded. */
+export function listBroken(): BrokenProject[] {
+  const out: BrokenProject[] = [];
+  readAll();
+  for (const [id, raw] of Object.entries(cache ?? {})) {
+    const u = upgradeRaw(raw);
+    if (u.project) continue;
+    const name = raw && typeof raw === 'object' && typeof (raw as { name?: unknown }).name === 'string' ? (raw as { name: string }).name : 'Untitled design';
+    out.push({ id, name, reason: u.dropped[0] ?? 'Unknown problem.', json: JSON.stringify(raw), hasBackup: listBackups(id).length > 0 });
+  }
+  if (unreadable !== null) out.push({ id: WHOLE, name: 'Saved projects (unreadable)', reason: 'The saved list is damaged.', json: unreadable, hasBackup: false });
+  return out;
+}
+
+/** Put the newest backup back as the stored copy, untouched. True when it opens now. */
+export function restoreBackup(id: string): boolean {
+  const b = listBackups(id)[0];
+  if (!b) return false;
+  let raw: unknown;
+  try { raw = JSON.parse(b.json); } catch { return false; }
+  writeAll({ ...readAll(), [id]: raw });
+  return !!upgradeRaw(raw).project;
+}
+
+/** Every stored project exactly as stored (not upgraded), for "Back up all projects". */
+export function rawProjects(): Project[] {
+  return Object.values(readAll()).filter((r) => r && typeof r === 'object') as Project[];
 }
 
 export function saveProject(p: Project) {
-  writeAll({ ...readAll(), [p.id]: p });
+  const all = readAll();
+  const old = all[p.id];
+  // first save over a copy written by an older shape (or one that lost parts in the upgrade): keep the untouched JSON
+  if (old && typeof old === 'object') {
+    const schema = (old as { schema?: unknown }).schema;
+    if (typeof schema !== 'number' || schema < SCHEMA_VERSION || upgradeRaw(old).dropped.length) addBackup(p.id, JSON.stringify(old));
+  }
+  writeAll({ ...all, [p.id]: { ...p, schema: SCHEMA_VERSION } });
   try {
     localStorage.setItem(LAST, p.id);
   } catch {
@@ -143,7 +207,8 @@ export function saveImportedBodies(list: BodyPreset[]): BodyPreset[] {
 export function lastProject(): Project | null {
   try {
     const id = localStorage.getItem(LAST);
-    return id ? readAll()[id] ?? null : null;
+    const raw = id ? readAll()[id] : undefined;
+    return raw ? upgradeRaw(raw).project : null;
   } catch {
     return null;
   }
@@ -152,7 +217,7 @@ export function lastProject(): Project | null {
 /** Restore the last project and autosave every change. */
 export function initPersistence() {
   const last = lastProject();
-  if (last) useStore.getState().loadProject(last);
+  if (last) { useStore.getState().loadProject(last); droppedNotice(last.name, droppedOf(last.id)); }
   let timer: number | undefined;
   let idle: number | undefined;
   // the placeholder of a fresh install counts as already handled; it is only saved once it is edited

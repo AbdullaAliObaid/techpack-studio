@@ -1941,3 +1941,6 @@ body.band-freehand .editor-svg [data-kind="edge"], body.band-freehand .editor-sv
 /* high frequency controls answer at once */
 .tgl, .seg button, .tool-btn, .rail-btn, .ws-tab { transition-duration: 60ms; }
 @media (prefers-reduced-motion: reduce) { .icon-swap, .btn.pulse-ok, .btn[aria-busy='true'] svg { animation: none; } }
+
+.boundary { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; padding: 24px; margin: auto; max-width: 360px; color: var(--label); }
+.boundary span { color: var(--text-2); font-size: 14px; }
