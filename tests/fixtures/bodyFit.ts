@@ -8,19 +8,23 @@
 // like flat widths or half girths (10 to 22 in), a minority like full girths (28 to 45 in), so they are split by the
 // value against height and only the girth-like rows are used for girth ratios.
 //
-// Result of the last run (2026-11-29):
-//   rows 716, adults with gender 242, plausible adult height 114 (male 74, female 40)
-//   fit y = a + b * height (cm), with n and the median ratio y / height:
-//   male   shoulder width  n 64  a 13.3 b 0.184  ratio 0.262  (standard 0.262 at 175: 46 cm)  agrees
-//   female shoulder width  n 35  a 18.6 b 0.137  ratio 0.250  (standard 0.236 at 165: 39 cm)  within 1.5 cm
-//   male   arm length      n 66  a 29.4 b 0.191  ratio 0.358  (standard 0.354)                agrees
-//   female arm length      n 37  a 20.4 b 0.222  ratio 0.346  (standard 0.345)                agrees
-//   male   head girth      n 72  a 47.6 b 0.045  ratio 0.317  (standard 57 cm at 175)         within 2 cm
-//   male   shoulder to waist (back length) n 60  ratio 0.262 (standard 0.258)               agrees
-//   leg length and waist to knee are too scattered (no clear landmark) and are not used.
-//   girth columns: too few girth-like adult rows of each sex (under 25) for a usable fit; the girth ratios come from
-//   the standard proportions only.
-// So the standard proportions are kept; the female shoulder estimate was nudged from 0.234 to 0.236 x height.
+// Result of the last run (2026-11-29): rows 716, adults with gender 242, plausible adult height 95.
+// Fit y = a + b * height (cm), n kept rows, median ratio y / height; compared with the standard proportions used in
+// src/data/bodyEstimate.ts:
+//   ShoulderWidth      male n 59 a 62.1 b -0.093 ratio 0.281   female n 36 a 23.9 b 0.133 ratio 0.284
+//     reads like a width over the deltoids (about 49 cm at 175), wider than the shoulder point to point width the
+//     drafts use (0.26 x height at 175, 46 cm); not used, the standard stays.
+//   ArmLength          male n 59 a -4.3 b 0.380 ratio 0.357   female n 36 a 2.3 b 0.337 ratio 0.339
+//     agrees with the estimate (0.354 male, 0.345 female) within 1 cm.
+//   HeadCircumference  male n 58 ratio 0.344, female n 35 ratio 0.356: 60 cm at 175, 3 cm over the standard 57; the head
+//     is measured lower here (over the ears). Not used.
+//   ShoulderToWaist    male ratio 0.361, female 0.338: much longer than a nape to waist back length (0.25 x height), so it
+//     was taken from the shoulder top over the front or to a lower waist. Not used.
+//   WaistToKnee        male ratio 0.338, female 0.317: agrees with waist height minus knee height in the body (0.32 to 0.33).
+//   LegLength          male ratio 0.583, female 0.559: reads as waist to floor (outside leg), consistent with the body.
+//   Girth-like rows (value over 0.4 x height): male waist n 28 ratio 0.576, belly n 27 ratio 0.569, hips n 29 ratio 0.6;
+//   female under 25 rows each. Too few and too scattered for a girth model: girths come from the standard ratios.
+// Outcome: the standard proportions are kept; the sample confirms the arm length and the waist to knee proportion.
 
 import { readFileSync } from 'node:fs';
 
