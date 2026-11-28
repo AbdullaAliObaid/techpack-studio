@@ -308,6 +308,34 @@ export interface GarmentFinish { preset: WashPreset; presetStrength?: number; pi
 
 export type WashSequence = 'prewash' | 'garment' | 'none';
 
+/** ISO 4915 stitch types the tech pack uses: 301 lockstitch, 401 chainstitch, 504 3-thread overlock, 514 4-thread overlock,
+ *  516 safety stitch, 406 coverstitch (2 needles), 605 coverstitch (3 needles), 103 blind hem, 304 zigzag, 607 flatlock, bartack */
+export type StitchType = '301' | '401' | '504' | '514' | '516' | '406' | '605' | '103' | '304' | '607' | 'bartack';
+/** how the raw edges of a seam are dealt with */
+export type SeamFinish = 'overlocked' | 'french' | 'flat-felled' | 'bound' | 'pinked' | 'raw' | 'hong-kong';
+/** polyester core spun, cotton, or textured (wooly) nylon, which the loopers of overlock and cover machines use */
+export type ThreadType = 'poly-core' | 'cotton' | 'textured-nylon';
+/**
+ * How one line of stitching is made (src/data/stitches.ts has the style defaults and what each type looks like).
+ * purpose 'construction': holds the garment together, tonal and not a design detail; 'design': a topstitch meant to show.
+ */
+export interface StitchSpec {
+  type: StitchType;
+  finish?: SeamFinish;
+  /** stitches per inch; the 3D view shows the stitch length this gives (25.4 / spi mm) */
+  spi?: number;
+  thread?: ThreadType;
+  /** 'match' (default): tonal to the fabric of that seam; 'custom': `color` */
+  colorMode?: 'match' | 'custom';
+  /** CSS colour, used when colorMode is 'custom' */
+  color?: string;
+  purpose?: 'construction' | 'design';
+  /** needle rows of a lockstitch, chainstitch or zigzag topstitch (the cover types fix their own) */
+  needles?: 1 | 2 | 3;
+}
+/** a change to the style's stitch at one place; off: leave this topstitch layer out */
+export type StitchEdit = Partial<StitchSpec> & { off?: boolean };
+
 export interface Edits {
   attachments: Attachment[];
   customSeams: CustomSeam[];
@@ -341,6 +369,12 @@ export interface Edits {
    * knows what to bring back and a project that is migrated again does not remake them.
    */
   removedBuiltins?: string[];
+  /**
+   * stitching the designer changed, by place (stitchTargets in src/data/stitches.ts): a seam id (the join), `top:<seam id>`
+   * (a topstitch beside it), `hem:<piece id>`, `edge:<piece id>`, `brim:<piece id>`, 'pocket', 'fly', 'buttonhole', 'bartack'.
+   * Anything not here follows the style. Omitted in older projects: all defaults.
+   */
+  stitches?: Record<string, StitchEdit>;
 }
 
 /**

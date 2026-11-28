@@ -276,11 +276,32 @@ function fixFinish(v: unknown, c: Ctx): GarmentFinish | undefined {
   return f as unknown as GarmentFinish;
 }
 
+const STITCH_TYPES = ['301', '401', '504', '514', '516', '406', '605', '103', '304', '607', 'bartack'];
+const STITCH_FINISHES = ['overlocked', 'french', 'flat-felled', 'bound', 'pinked', 'raw', 'hong-kong'];
+/** one stitch change: keeps the fields that are valid, drops the rest (a bad type or colour falls back to the style's) */
+function fixStitch(v: Obj): Obj {
+  const o: Obj = {};
+  if (typeof v.type === 'string' && STITCH_TYPES.includes(v.type)) o.type = v.type;
+  if (typeof v.finish === 'string' && STITCH_FINISHES.includes(v.finish)) o.finish = v.finish;
+  if (typeof v.spi === 'number' && Number.isFinite(v.spi)) o.spi = Math.max(4, Math.min(24, v.spi));
+  if (v.thread === 'poly-core' || v.thread === 'cotton' || v.thread === 'textured-nylon') o.thread = v.thread;
+  if (v.colorMode === 'match' || v.colorMode === 'custom') o.colorMode = v.colorMode;
+  if (typeof v.color === 'string' && /^#[0-9a-f]{6}$/i.test(v.color)) o.color = v.color;
+  if (v.purpose === 'construction' || v.purpose === 'design') o.purpose = v.purpose;
+  if (v.needles === 1 || v.needles === 2 || v.needles === 3) o.needles = v.needles;
+  if (v.off === true) o.off = true;
+  return o;
+}
+
 function fixEdits(v: unknown, c: Ctx): Edits {
   const raw: Obj = isObj(v) ? v : {};
   const e: Obj = { ...EMPTY_EDITS, ...fix(raw, {
     collar: oE(['down', 'up']), washSequence: oE(['prewash', 'garment', 'none']), closure: oE(['buttoned', 'open']), builtin: oN, removedBuiltins: oSs, techpackSkip: oSs,
   }) };
+  if (isObj(raw.stitches)) {
+    const t = Object.entries(raw.stitches).flatMap(([k, v]) => (isObj(v) ? [[k, fixStitch(v)] as const] : []));
+    if (t.length) e.stitches = Object.fromEntries(t); else delete e.stitches;
+  } else delete e.stitches;
   if (isObj(raw.checkChoices)) e.checkChoices = Object.fromEntries(Object.entries(raw.checkChoices).filter(([, x]) => typeof x === 'string')); else delete e.checkChoices;
   e.attachments = (Array.isArray(raw.attachments) ? raw.attachments : []).flatMap((a) => { const r = fixAttachment(a, c); return r ? [r] : []; });
   e.customSeams = (Array.isArray(raw.customSeams) ? raw.customSeams : []).flatMap((s): CustomSeam[] => {
