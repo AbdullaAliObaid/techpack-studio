@@ -84,7 +84,7 @@ export function ChartModifiers() {
 
 /** What the chart draws on top of the pattern. Small and in the chart header, since it is not an editing choice. */
 export function ViewMenu() {
-  const { project, showMeasure, showStitch, showNotes, showBothSides, set } = usePick('project', 'showMeasure', 'showStitch', 'showNotes', 'showBothSides', 'set');
+  const { project, showMeasure, showStitch, showConstruction, showNotes, showBothSides, set } = usePick('project', 'showMeasure', 'showStitch', 'showConstruction', 'showNotes', 'showBothSides', 'set');
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const hasPairs = project.pieces.some((p) => copiesOf(project.garment, p) === 2);
@@ -111,6 +111,7 @@ export function ViewMenu() {
           <div className="menu-label">Show on the chart</div>
           {row('Measurements (M)', showMeasure, () => set({ showMeasure: !showMeasure }), 'measure')}
           {row('Stitch lines', showStitch, () => set({ showStitch: !showStitch }), 'stitch')}
+          {row('Construction stitches', showConstruction, () => set({ showConstruction: !showConstruction }), 'stitch')}
           {row('Notes', showNotes, () => set({ showNotes: !showNotes }), 'noteshow')}
           {hasPairs && row('Both sides', showBothSides, () => set({ showBothSides: !showBothSides }), 'flip')}
           <div className="menu-sep" role="separator" />
