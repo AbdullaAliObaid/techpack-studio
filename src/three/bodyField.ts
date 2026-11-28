@@ -125,14 +125,14 @@ export class BodyField {
     const tR = bx(tr);
     P.push({ kind: 'tube', y0: f.torsoBottom, rows: tr, group: 0, box: [-tR, f.torsoBottom - 4, -tR, tR, f.neckH + 6.5, tR], map: (x, y, z, o) => { o[0] = x; o[1] = y; o[2] = z; } } as Tube);
     // stretch rows to 0.5 cm spacing
-    (P[P.length - 1] as Tube & { dy?: number }).dy = 0.5;
+    (P[P.length - 1] as Tube & { dy?: number; slopeFix?: boolean }).dy = 0.5;
 
     const nk = rowsFrom(f.neckH - 4, f.neckTop, 0.5, (h) => {
       const r = f.neckRing(h);
       return { ...r, a: r.a * this.cal.neck, b: r.b * this.cal.neck };
     });
     P.push({ kind: 'tube', y0: f.neckH - 4, rows: nk, group: 0, box: [-12, f.neckH - 6, -12, 12, f.neckTop + 2, 14], map: (x, y, z, o) => { o[0] = x; o[1] = y; o[2] = z; } } as Tube);
-    (P[P.length - 1] as Tube & { dy?: number }).dy = 0.5;
+    (P[P.length - 1] as Tube & { dy?: number; slopeFix?: boolean }).dy = 0.5;
 
     // head
     const Hh = f.headH, hy = f.headY, hz = 0.016 * H;
@@ -155,7 +155,7 @@ export class BodyField {
       // arm: one tube from the shoulder dome to just past the wrist, in the arm's own frame
       const jx = side * f.shoulderJoint.x, jy = f.shoulderJoint.y, ang = side * f.armAngle;
       const ca = Math.cos(-ang), sa = Math.sin(-ang);
-      const s0 = -f.armDome * 0.98;
+      const s0 = -f.armDome * 0.995;
       const ar = rowsFrom(s0, f.armSeg + 1.5, 0.5, (s) => { const r = f.armRing(s, side), k = scaleAt(this.cal.arm, s, 6); return { ...r, a: r.a * k, b: r.b * k }; });
       const armMap = (x: number, y: number, z: number, o: Float64Array) => {
         const dx = x - jx, dy = y - jy;
@@ -164,9 +164,9 @@ export class BodyField {
         o[2] = z;
       };
       const wx = jx + Math.sin(ang) * f.armSeg, wy = jy - Math.cos(ang) * f.armSeg;
-      P.push({ kind: 'tube', y0: s0, rows: ar, group: 4, map: armMap, box: [Math.min(jx, wx) - 9, wy - 3, -9, Math.max(jx, wx) + 9, jy + 8, 9] } as Tube);
-      (P[P.length - 1] as Tube & { dy?: number }).dy = 0.5;
-
+      P.push({ kind: 'tube', y0: s0, rows: ar, group: 4, map: armMap, box: [Math.min(jx, wx) - 12, wy - 3, -14, Math.max(jx, wx) + 12, jy + 13, 14] } as Tube);
+      (P[P.length - 1] as Tube & { dy?: number; slopeFix?: boolean }).dy = 0.5;
+  
       // hand: palm tube + finger capsules (group 1 = hands, finer blend)
       const sc = H / 175, palmL = 9.8 * sc;
       const toWorld = (lx: number, ly: number, lz: number) => {
@@ -279,8 +279,23 @@ export class BodyField {
     const u = jf - j;
     const mr = (r: Row) => r.m[j] + (r.m[j + 1] - r.m[j]) * u;
     const m = w0 * mr(r0) + w1 * mr(r1) + w2 * mr(r2) + w3 * mr(r3);
-    const rs = Math.hypot(a * m * Math.cos(th), b * m * Math.sin(th));
-    const radial = Math.hypot(dx, dz) - rs;
+    const ct = Math.cos(th), st = Math.sin(th);
+    const rs = Math.hypot(a * m * ct, b * m * st);
+    const rr = Math.hypot(dx, dz);
+    let radial = rr - rs;
+    // turn the horizontal (radial) distance into a distance along the surface normal where the surface slopes
+    // (shoulders, neck, seat): smooth blends then have the same width everywhere, so joins leave no crease
+    if ((p as Tube & { slopeFix?: boolean }).slopeFix) {
+      const d0 = 1.5 * t2 - 2 * t + 0.5, d1 = 4.5 * t2 - 5 * t, d2 = -4.5 * t2 + 4 * t + 0.5, d3 = 1.5 * t2 - t;
+      const da = -d0 * r0.a + d1 * r1.a + d2 * r2.a + d3 * r3.a, db = -d0 * r0.b + d1 * r1.b + d2 * r2.b + d3 * r3.b;
+      const dm = -d0 * mr(r0) + d1 * mr(r1) + d2 * mr(r2) + d3 * mr(r3);
+      const dcx = -d0 * r0.cx + d1 * r1.cx + d2 * r2.cx + d3 * r3.cx, dcz = -d0 * r0.cz + d1 * r1.cz + d2 * r2.cz + d3 * r3.cz;
+      const ex = a * m * ct, ez = b * m * st;
+      const drs = rs > 1e-6 ? (ex * (da * m + a * dm) * ct + ez * (db * m + b * dm) * st) / rs : 0;
+      const drr = rr > 1e-6 ? -(dx * dcx + dz * dcz) / rr : 0;
+      const gy = (drr - drs) / dy;
+      radial /= Math.sqrt(1 + Math.min(6.25, gy * gy));
+    }
     const over = fRow < 0 ? -fRow * dy : fRow > last ? (fRow - last) * dy : 0;
     return over > 0 ? Math.hypot(Math.max(radial, 0), over) : radial;
   }
@@ -304,7 +319,7 @@ export class BodyField {
     const kl = 1.6 + 1.0 * side * side * Math.exp(-0.5 * ((y - (fr.crotchH + 3)) / 5) ** 2);
     let d = smin(main, Math.min(legA, legB), kl);
     // the arm flows into the shoulder (deltoid into trapezius and chest) but stays apart from the side under the arm
-    const f = fr, ka = 1.1 + 2.6 * Math.max(0, Math.min(1, (y - (f.shoulderH - 10)) / 8)) ** 2;
+    const f = fr, ka = 1.1 + 3.4 * Math.max(0, Math.min(1, (y - (f.shoulderH - 12)) / 10)) ** 2;
     d = smin(d, arm, ka);
     d = smin(d, hand, 0.9);
     d = smin(d, ear, 0.35);

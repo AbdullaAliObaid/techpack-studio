@@ -368,9 +368,9 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
   const thighRv = limbGirths(b).thigh / TAU;
   const legXv = hip.a * 0.46;
   // upper body depth at the shoulder line (chest to shoulder blades); the shoulder line itself is a slope
-  const topB = (fem ? upperChest.b * 1.05 : chest.b) * 0.68;
+  const topB = (fem ? upperChest.b * 1.05 : chest.b) * 0.72;
   const trapAt = (t: number) => ({ k: shoulderH + t * drop, v: [ax - t * run, topB + (neck0.b * 1.02 - topB) * t] });
-  const armpitH = chestH + 0.35 * (shoulderH - chestH);
+  const armpitH = chestH + (fem ? 0.5 : 0.35) * (shoulderH - chestH);
   const upA = fem ? Math.max(upperChest.a, chest.a * 0.94) : chest.a;
 
   // the torso ends at the crotch (inseam height); below it only the legs carry on
@@ -387,12 +387,12 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
     { k: waistH, v: [waist.a, waist.b] },
     { k: underbustH, v: [under.a, under.b] },
     { k: chestH, v: [chest.a, chest.b] },
-    ...(fem ? [{ k: chestH + 0.04 * H, v: [upperChest.a, upperChest.b] }] : []),
+    ...(fem ? [{ k: chestH + 0.55 * (armpitH - chestH), v: [upperChest.a, upperChest.b] }] : []),
     { k: armpitH, v: [Math.max(upA, fem ? 0 : chest.a), (fem ? upperChest.b : chest.b) * 0.97] },
-    { k: shoulderH - 4.5, v: [Math.max(upA, ax - 4.4), topB / 0.68 * 0.9] },
-    { k: shoulderH - 1.8, v: [ax - 2.3, topB / 0.68 * 0.8] },
-    { k: shoulderH, v: [ax - 0.9, topB] },
-    trapAt(0.2), trapAt(0.4), trapAt(0.6), trapAt(0.8),
+    { k: shoulderH - 4.5, v: [Math.max(upA, ax - 4.4), topB / 0.72 * 0.9] },
+    { k: shoulderH - 2, v: [ax - 2.1, topB / 0.72 * 0.82] },
+    { k: shoulderH, v: [ax - 1.3, topB] },
+    trapAt(0.25), trapAt(0.5), trapAt(0.75),
     { k: neckH, v: [snpX, neck0.b * 1.02] },
     // behind the neck the trapezius carries on up into the nape
     { k: neckH + 1.2, v: [snpX * 0.76, neck0.b * 0.92] },
@@ -400,7 +400,7 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
     { k: neckH + 4, v: [snpX * 0.36, neck0.b * 0.5] },
   ]);
   // above the shoulder line the mass of the trapezius sits behind the neck
-  const trapT = (h: number) => smoothstep(shoulderH - 1, neckH, h);
+  const trapT = (h: number) => smoothstep(shoulderH - 3.5, neckH, h);
   const torsoAt = (h: number): Ell => {
     const [a, bb] = torso(h);
     return { a, b: bb };
@@ -558,9 +558,9 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
 
   // ---------------- arms ----------------
   const bicep = lg.bicep / TAU;
-  const R0 = bicep * 1.12;
+  const R0 = bicep * (fem ? 1.14 : 1.2);
   // the head of the upper arm bone sits under the shoulder point; the deltoid rounds over it
-  const joint = { x: acromion.x - 0.62 * R0, y: shoulderH - 0.8 * R0 };
+  const joint = { x: acromion.x - 0.6 * R0, y: shoulderH - 0.9 * R0 };
   // relaxed A-pose: open the arms just enough that they clear the torso at the chest line (like a fitting stance)
   let armAngle = (20 * Math.PI) / 180;
   for (let deg = 20; deg <= 40; deg++) {
@@ -589,7 +589,7 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
   ]);
   // shoulder end of the arm is a rounded dome (the deltoid cap) instead of a cone
   const dome = R0 * 0.8;
-  const armAt = (s: number) => (s < 0 ? R0 * Math.sqrt(Math.max(0.04, 1 - (s / dome) ** 2)) : arm(s)[0]);
+  const armAt = (s: number) => (s < 0 ? R0 * Math.sqrt(Math.max(0.005, 1 - (s / dome) ** 2)) : arm(s)[0]);
   const armShape = (s: number, side: number): Shape => {
     const outer = side > 0 ? 0 : Math.PI;
     const of = side > 0 ? Math.PI / 4 : (3 * Math.PI) / 4;
