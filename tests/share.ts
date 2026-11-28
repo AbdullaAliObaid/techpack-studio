@@ -164,11 +164,11 @@ async function main() {
     const pieces = j.pieces.map((pc) => (pc.role === 'back-pocket' || pc.role === 'pocket' ? { ...pc, fabric: { ...pc.fabric, id: 'leather' } } : pc));
     const leathered = pieces.some((pc) => pc.fabric.id === 'leather') ? pieces : pieces.map((pc, i) => (i === pieces.length - 1 ? { ...pc, fabric: { ...pc.fabric, id: 'leather' } } : pc));
     const c0 = productionChecks(leathered, j.edits);
-    ok('leather + denim: wash sequence asked', c0.length === 1 && !c0[0].resolved);
+    const lw0 = c0.find((c) => c.id === 'leather-wash'); ok('leather + denim: wash sequence asked', !!lw0 && !lw0.resolved);
     ok('leather + denim: tech pack says to confirm', constructionReport('jeans', leathered, j.edits).finishing.some((f) => f.startsWith('TO CONFIRM')));
     const c1 = productionChecks(leathered, { ...j.edits!, washSequence: 'prewash' });
-    ok('leather + denim: answer printed', c1[0]?.resolved === true && constructionReport('jeans', leathered, { ...j.edits!, washSequence: 'prewash' }).finishing.some((f) => f.includes('washed before the leather')));
-    ok('plain denim: no wash question', productionChecks(j.pieces, j.edits).length === 0);
+    ok('leather + denim: answer printed', c1.find((c) => c.id === 'leather-wash')?.resolved === true && constructionReport('jeans', leathered, { ...j.edits!, washSequence: 'prewash' }).finishing.some((f) => f.includes('washed before the leather')));
+    ok('plain denim: no wash question', productionChecks(j.pieces, j.edits).filter((c) => c.level === 'confirm').length === 0);
   }
   {
     // projects saved before newer edit lists existed still open with every list filled in

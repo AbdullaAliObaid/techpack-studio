@@ -19,7 +19,7 @@ import { styleById, type StyleId } from '../data/catalog';
 import { fabricById } from '../data/fabrics';
 import { BODY_FIELDS, limbGirths } from '../three/body';
 import { bbox, centroid, offsetInward, samplePoly, type Pt } from './geometry';
-import { constructionReport, seamReport, cutList, fabricBom, fabricText, fitTable, garmentSpecs, hardwareMarks, noteRows, pieceSpecs, placementMarks, trimDetails, trimsReport, type TrimDetail, FABRIC_WIDTH, MARKER_WASTE } from './specs';
+import { constructionReport, productionChecks, checkRows, seamReport, cutList, fabricBom, fabricText, fitTable, garmentSpecs, hardwareMarks, noteRows, pieceSpecs, placementMarks, trimDetails, trimsReport, type TrimDetail, FABRIC_WIDTH, MARKER_WASTE } from './specs';
 import { pathRings, shapePolygon } from './shapes';
 import { artworkExtent } from './clipLayers';
 import { ringArea, scaleRings, traceTextUnit } from './textTrace';
@@ -492,6 +492,16 @@ export async function buildTechPack(p: Project, units: Units, snapshot: string |
       { t: String(r.no), bold: true }, r.process, r.where, r.area, r.strength,
     ]), { title: 'Wash and distress: processes and where they go' });
     doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(MUTED).text(doc.splitTextToSize('Positions are measured on the flat pattern piece, outside face. Marks on a piece cut twice are listed per side. Confirm every process on a sample with the laundry before bulk: wash results vary with the cloth and the batch.', W - 2 * M), M, sh.y);
+  }
+
+  // ================= 3c. production checks =================
+  const checks = checkRows(productionChecks(p.pieces, edits));
+  if (checks.length) {
+    sh.page('Production checks');
+    table(sh, [{ title: 'No', w: 9 }, { title: 'Check', w: 52 }, { title: 'Why it matters', w: 80 }, { title: 'Decision', w: 86 }, { title: 'Applies to', w: 40 }], checks.map((r, i) => [
+      { t: String(i + 1), bold: true }, { t: r.title, bold: true }, r.why, { t: r.decision, bold: r.confirm }, r.where,
+    ]), { title: 'Production checks: what the factory must know and what was decided' });
+    doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(MUTED).text(doc.splitTextToSize('Lines that start with TO CONFIRM have no decision yet. Settle them with the factory before the sample is made.', W - 2 * M), M, sh.y);
   }
 
   // ================= 4. detail sheets =================

@@ -318,6 +318,8 @@ export interface Edits {
   collar?: 'down' | 'up';
   /** when cotton or denim is mixed with genuine leather: are the fabric panels washed before the leather goes on */
   washSequence?: WashSequence;
+  /** decisions on production checks (src/lib/prodChecks.ts): check id to the id of the choice made. Omitted: none made. */
+  checkChoices?: Record<string, string>;
   /** fabric on the inside face of a piece (under collar, placket facing, lining look); key = piece id */
   bands?: Band[];
   insideFabric?: Record<string, { id: string; color: number; hex?: string; pattern?: import('./fabrics').FabricPattern }>;

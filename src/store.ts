@@ -348,6 +348,7 @@ export interface State {
   duplicateAttachment: (id: string) => string | null;
   setCollar: (c: 'down' | 'up') => void;
   setWashSequence: (w: import('./data/edits').WashSequence) => void;
+  setCheckChoice: (id: string, choice: string | undefined) => void;
   /** include or leave out one tech pack close-up page (point of interest id) */
   setTechpackInclude: (id: string, include: boolean) => void;
   /** a front that buttons: worn buttoned or open */
@@ -1079,6 +1080,7 @@ export const useStore = create<State>((set, get) => {
     },
     setCollar: (c) => { get().commit(); setEdits((e) => ({ ...e, collar: c })); },
     setWashSequence: (w) => { get().commit(); setEdits((e) => ({ ...e, washSequence: w })); },
+    setCheckChoice: (id, choice) => { get().commit(); setEdits((e) => { const m = { ...(e.checkChoices ?? {}) }; if (choice) m[id] = choice; else delete m[id]; return { ...e, checkChoices: m }; }); },
     setTechpackInclude: (id, include) => setEdits((e) => { const rest = (e.techpackSkip ?? []).filter((q) => q !== id); return { ...e, techpackSkip: include ? rest : [...rest, id] }; }),
     setClosure: (c) => { get().commit(); setEdits((e) => ({ ...e, closure: c })); },
     setInsideFabric: (pieceId, fabric) => {

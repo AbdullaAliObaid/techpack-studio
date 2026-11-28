@@ -307,7 +307,7 @@ export function pointsOfInterest(project: Pick<Project, 'garment' | 'pieces' | '
   }
 
   // ---- 7. production checks go on the page they are about ----
-  for (const c of productionChecks(pieces, edits)) {
+  for (const c of productionChecks(pieces, edits).filter((x) => x.id === 'leather-wash')) {
     const hits = out.filter((o) => (c.id === 'leather-wash' ? o.fabricIds.some((f) => LEATHER.has(f)) : false));
     const target = hits.length ? hits : out.slice(0, 1);
     for (const o of target) o.callouts.push(`${c.resolved ? 'Production note' : 'TO CONFIRM'}: ${c.title}. ${c.resolved ? c.answer ?? '' : c.text}`.trim());
