@@ -18,9 +18,9 @@ interface LookArt { w: number; h: number; draw: (c: CanvasRenderingContext2D, w:
 /** a thread segment with a lit centre and a darker edge so it reads round */
 function thread(c: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, t: number, shade = 1) {
   c.lineCap = 'round';
-  c.strokeStyle = `rgba(0,0,0,${0.28 * shade})`; c.lineWidth = t * 1.5;
+  c.strokeStyle = `rgba(0,0,0,${0.22 * shade})`; c.lineWidth = t * 1.5;
   c.beginPath(); c.moveTo(x0 + t * 0.2, y0 + t * 0.35); c.lineTo(x1 + t * 0.2, y1 + t * 0.35); c.stroke();
-  c.strokeStyle = `rgba(150,150,150,${shade})`; c.lineWidth = t;
+  c.strokeStyle = `rgba(205,205,205,${shade})`; c.lineWidth = t;
   c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
   c.strokeStyle = `rgba(255,255,255,${shade})`; c.lineWidth = t * 0.5;
   c.beginPath(); c.moveTo(x0, y0 - t * 0.12); c.lineTo(x1, y1 - t * 0.12); c.stroke();

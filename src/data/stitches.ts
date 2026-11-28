@@ -172,7 +172,7 @@ const REPEAT: Record<StitchLook, number> = { lock: 1, chain: 1, zig: 2, ovl: 1, 
 export const lookPeriod = (look: StitchLook, len: number) => (REPEAT[look] < 0 ? -REPEAT[look] : REPEAT[look] * len);
 
 /** thread thickness in cm */
-export const threadThick = (s: Pick<StitchSpec, 'purpose' | 'thread'>) => (s.purpose === 'design' ? 0.045 : 0.03);
+export const threadThick = (s: Pick<StitchSpec, 'purpose' | 'thread'>) => (s.purpose === 'design' ? 0.055 : 0.03);
 
 /**
  * The rows a spec draws, relative to the line it follows (off 0 is on the line). For a seam join the seam stitch itself
