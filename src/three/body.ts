@@ -393,7 +393,7 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
     { k: shoulderH - 4.5, v: [Math.max(upA, ax - 3.6), topB / 0.72 * 0.9] },
     { k: shoulderH - 2, v: [Math.max(upA, ax - 1.1), topB / 0.72 * 0.82] },
     // the shoulder line ends at the shoulder point itself
-    { k: shoulderH, v: [ax - 0.4, topB] },
+    { k: shoulderH, v: [ax - (fem ? 1.1 : 0.4), topB] },
     trapAt(0.25), trapAt(0.5), trapAt(0.75),
     { k: neckH, v: [snpX, neck0.b * 1.02] },
     // behind the neck the trapezius carries on up into the nape
@@ -573,8 +573,8 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
   // shoulder still rounds off past the shoulder point
   const jx0 = acromion.x - 0.6 * R0, jx = Math.max(jx0, chestSide - 0.1 * R0);
   // its height: the round of the deltoid (about R0 plus the muscle) passes just under the shoulder point
-  const Rd = R0 * (fem ? 1.06 : 1.1), ox = Math.min(Rd * 0.95, Math.abs(acromion.x - jx));
-  const joint = { x: jx, y: shoulderH - 0.35 - Math.sqrt(Rd * Rd - ox * ox) };
+  const Rd = R0 * (fem ? 1.08 : 1.1), ox = Math.min(Rd * 0.95, Math.abs(acromion.x - jx));
+  const joint = { x: jx, y: shoulderH - (fem ? -0.9 : 0.35) - Math.sqrt(Rd * Rd - ox * ox) };
   let armAngle = (20 * Math.PI) / 180;
   for (let deg = 20; deg <= 50; deg++) {
     armAngle = (deg * Math.PI) / 180;
@@ -608,7 +608,7 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
   const armShape = (s: number, side: number): Shape => {
     const outer = side > 0 ? 0 : Math.PI;
     const of = side > 0 ? Math.PI / 4 : (3 * Math.PI) / 4;
-    const wDelt = (fem ? 0.12 : 0.19) * g(s, 0.04 * L, 0.1 * L); // the outer head, round over the shoulder
+    const wDelt = (fem ? 0.15 : 0.19) * g(s, 0.04 * L, 0.1 * L); // the outer head, round over the shoulder
     const wDeltFB = (fem ? 0.05 : 0.09) * g(s, 0.03 * L, 0.09 * L); // front and back heads
     const wDeltIns = 0.03 * g(s, 0.24 * L, 0.04 * L); // where it narrows into the arm
     const wBi = (fem ? 0.04 : 0.08) * g(s, 0.34 * L, 0.09 * L);
