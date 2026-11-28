@@ -11,6 +11,7 @@ import { openPieceFlow } from './flow';
 import Icon from './Icon';
 import { CollarControl } from './Inspector';
 import { hasCollar } from './editHelpers';
+import StitchPanel from './StitchPanel';
 
 /** Click handler for the Seams tool: first click starts a range, second ends it. A and B fill in turn. `instance` is the copy that was clicked. */
 export function pickSeamPoint(pieceId: string, pointId: string, instance?: number) {
@@ -129,6 +130,8 @@ export default function ConstructionPanel() {
         </ul>
         <p className="fit-note">Turn a seam off to leave that edge open. The 3D garment follows.</p>
       </Disclosure>
+
+      <StitchPanel />
 
       <Disclosure id="con-join" title="Join seams by hand" icon="seams" count={edits?.customSeams.length ?? 0}>
         <p className="group-note">Sew any stretch of one piece to a stretch of another. Each pick belongs to the side of the piece you click.</p>

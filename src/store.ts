@@ -18,7 +18,7 @@ import { insertOutlinePoint, moveOutlinePoint, outlineEditable, removeOutlinePoi
 import { setMeasurement, targetKey, type MeasureTarget } from './data/measureEdit';
 import { fitTable, garmentSpecs, pieceSpecs } from './lib/specs';
 import { newDesign, type DesignDoc, type Workspace, readWorkspaceMap, writeWorkspaceMap, defaultBand } from './components/designDoc';
-import type { Band } from './data/edits';
+import type { Band, StitchEdit } from './data/edits';
 import { addSpots, addStroke, extendStroke, newStroke, removeLast, typicalSpots, EMPTY_FINISH } from './data/finish';
 import { noticeCoveredArtwork, withOrder } from './components/layerOrder';
 import { deleteOutfit as removeSavedOutfit, listOutfits, listProjects, saveOutfit, saveProject } from './lib/projects';
@@ -203,6 +203,8 @@ export interface State {
   removeMeasureMark: (id: string) => void;
   clearMeasureMarks: () => void;
   showStitch: boolean;
+  /** the chart draws construction stitching (overlock, hems, felled rows) as well as design topstitching */
+  showConstruction: boolean;
   /** notes layer: draw, arrow and text callouts on the chart */
   showNotes: boolean;
   selNote: string | null;
@@ -377,6 +379,8 @@ export interface State {
   addCustomSeam: (s: Omit<CustomSeam, 'id'>) => string;
   removeCustomSeam: (id: string) => void;
   setSeamAttached: (builtinId: string, attached: boolean) => void;
+  /** change the stitch at these places (keys of Edits.stitches); a null patch puts them back to the style's own */
+  setStitch: (keys: string[], patch: StitchEdit | null) => void;
   addPleat: (p: Omit<Pleat, 'id'>) => string;
   updatePleat: (id: string, patch: Partial<Pleat>) => void;
   removePleat: (id: string) => void;
@@ -612,6 +616,7 @@ export const useStore = create<State>((set, get) => {
     removeMeasureMark: (id) => set((s) => ({ measureMarks: { ...s.measureMarks, [s.project.id]: (s.measureMarks[s.project.id] ?? []).filter((q) => q.id !== id) } })),
     clearMeasureMarks: () => set((s) => ({ measureMarks: { ...s.measureMarks, [s.project.id]: [] } })),
     showStitch: true,
+    showConstruction: false,
     showNotes: true,
     selNote: null,
     noteKind: 'ink',
@@ -1174,6 +1179,18 @@ export const useStore = create<State>((set, get) => {
     removeCustomSeam: (id) => {
       get().commit();
       setEdits((e) => ({ ...e, customSeams: e.customSeams.filter((c) => c.id !== id) }));
+    },
+    setStitch: (keys, patch) => {
+      get().commit();
+      setEdits((e) => {
+        const next = { ...(e.stitches ?? {}) };
+        for (const k of keys) {
+          if (patch === null) delete next[k];
+          else next[k] = { ...(next[k] ?? {}), ...patch };
+        }
+        const { stitches: _old, ...rest } = e;
+        return Object.keys(next).length ? { ...rest, stitches: next } : rest;
+      });
     },
     setSeamAttached: (builtinId, attached) => {
       get().commit();
