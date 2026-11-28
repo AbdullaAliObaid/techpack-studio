@@ -2,7 +2,7 @@
 // Per case: build time, frames until the cloth sleeps (dressing and settling) and the time that took, ms per frame over
 // the first 150 frames (dressing), ms per frame once settled but kept awake (standing), and walking; outfits next to
 // their garments on their own.
-// PROF=1 also times the solver phases (ClothSim.phaseMs) and the contact binder.
+// Times are CPU time (WALL=1: wall clock). PROF=1 also times the solver phases (ClothSim.phaseMs) and the contact binder.
 import { makePreset } from '../src/data/presets';
 import type { StyleId } from '../src/data/catalog';
 import { DEFAULT_BODY, bodyFrame } from '../src/three/body';
@@ -32,6 +32,8 @@ const project = (garment: StyleId): Project => {
 const item = (garment: StyleId, layer: number, tuck?: 'in' | 'out'): OutfitInput => ({ project: project(garment), layer, ...(tuck ? { tuck } : {}) });
 
 const prof = !!process.env.PROF;
+/** times are CPU time of this process (other work on the machine does not count), WALL=1 for wall clock */
+const performance = process.env.WALL ? globalThis.performance : { now: () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; } };
 const phases: Record<string, number> = {};
 if (prof) {
   // wrap the solver's private phases (runtime patch, bench only)
@@ -61,6 +63,7 @@ function run(label: string, make: (col: PosedCollider) => Garment3D | null) {
   const t2 = performance.now();
   const dressPh = { ...phases };
   for (const k of Object.keys(phases)) delete phases[k];
+  const sb = (sim as unknown as { selfBuilds: number }).selfBuilds, sp = (sim as unknown as { selfPasses: number }).selfPasses;
   sim.sleeping = false; sim.awake = true;
   for (let i = 0; i < AWAKE; i++) sim.step();
   const t3 = performance.now();
@@ -72,6 +75,7 @@ function run(label: string, make: (col: PosedCollider) => Garment3D | null) {
   sim.substepHook = null;
   const t4 = performance.now();
   sim.awake = false;
+  if (process.env.SELF) console.log(`    self list: ${(sim as unknown as { selfBuilds: number }).selfBuilds} builds / ${(sim as unknown as { selfPasses: number }).selfPasses} passes, (after settling ${(sim as unknown as { selfBuilds: number }).selfBuilds - sb} / ${(sim as unknown as { selfPasses: number }).selfPasses - sp}), ${(sim as unknown as { pairN: number }).pairN} pairs, r ${sim.selfRadius.toFixed(2)}`);
   const awake = (t3 - t2) / AWAKE;
   console.log(`${label.padEnd(26)} n ${String(sim.n).padStart(5)}  build ${(t1 - t0).toFixed(0).padStart(5)}ms  settle ${String(frames).padStart(4)} frames ${((t2 - t1) / 1000).toFixed(2).padStart(6)}s  first ${FIXED} ${(tFix / FIXED).toFixed(1).padStart(6)}ms/f  awake ${awake.toFixed(1).padStart(6)}ms/f  walk ${((t4 - t3) / AWAKE).toFixed(1).padStart(6)}ms/f  contacts ${sim.contactCount}${sim.cull ? `  body queries skipped ${(100 * sim.cull.skipped / Math.max(1, sim.cull.skipped + sim.cull.made)).toFixed(0)}%` : ""}`);
   if (prof) {

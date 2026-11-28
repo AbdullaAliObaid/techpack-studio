@@ -11,6 +11,9 @@ import type { ColliderCull } from './cull';
 /** settleWindow: mean move per window (cm) under which the cloth is still, or at most shivering in place */
 const SETTLE_STILL = 0.02, SETTLE_SHIVER = 0.12;
 
+/** selfCollide's pair list skin, as a share of selfRadius: pairs up to (1 + SELF_SKIN) selfRadius apart are listed */
+const SELF_SKIN = 1;
+
 /** the own cell, then the 13 neighbour cells after it (lexicographic): every adjacent pair of cells once */
 const HALF_STENCIL = (() => {
   const o = [0, 0, 0];
@@ -359,21 +362,86 @@ export class ClothSim {
   }
 
   /**
-   * Keep cloth layers from passing through each other: particles closer than selfRadius are pushed apart. Spatial hash
-   * of cells selfRadius wide; each pair is looked at once, from the particle whose cell comes first (its own cell and
-   * the 13 cells after it), so a pass reads half the cells a full 27 cell search would.
+   * Candidate pairs for selfCollide (a Verlet list): every pair of points within selfRadius + SELF_SKIN of each other
+   * when it was built that the rules let collide (not sewn together, not the two sides of a seam, not an attachment on
+   * its host, not neighbours on one piece). pairA / pairB, then pairX: 1 for points of two garments. selfRef: where
+   * the points were at the build. While no point has moved more than half the skin since, every pair now closer than
+   * selfRadius is in the list, so a pass over it finds the same pairs a fresh search would.
    */
-  private selfCollide() {
-    const { pos, n, panelOf, uv, seamGroup, invMass, garmentOf, nearSeam, skipPanel } = this;
-    const r = this.selfRadius, r2 = r * r, skip2 = (r * 4) ** 2;
-    const cr = Math.min(r, this.crossRadius), cr2 = cr * cr;
+  private pairA = new Int32Array(0);
+  private pairB = new Int32Array(0);
+  private pairX = new Uint8Array(0);
+  private pairN = 0;
+  private selfRef = new Float32Array(0);
+  private selfKey: unknown[] = [];
+  /** list builds and passes (for the benchmark) */
+  selfBuilds = 0;
+  selfPasses = 0;
+
+  /** points moved more than half the skin since the build (searched on their own each pass until the next build) */
+  private mover = new Uint8Array(0);
+  private movers = new Int32Array(0);
+  private moverN = 0;
+
+  /**
+   * Works out the movers; false when the list must be built again (the rules changed, or too many points moved for
+   * searching them on their own to pay).
+   */
+  private pairsGood(skin: number): boolean {
+    const K = this.selfKey, k = [this.pos, this.n, this.selfRadius, this.crossRadius, this.panelOf, this.uv, this.seamGroup, this.nearSeam, this.skipPanel, this.garmentOf];
+    let same = K.length === k.length;
+    for (let i = 0; same && i < k.length; i++) same = K[i] === k[i];
+    if (!same) { this.selfKey = k; return false; }
+    const pos = this.pos, ref = this.selfRef, lim = (skin / 2) ** 2, n = this.n, mv = this.mover, list = this.movers;
+    const most = Math.max(64, n >> 5);
+    for (let i = 0; i < this.moverN; i++) mv[list[i]] = 0;
+    let m = 0;
+    for (let i = 0; i < n; i++) {
+      const i3 = i * 3, dx = pos[i3] - ref[i3], dy = pos[i3 + 1] - ref[i3 + 1], dz = pos[i3 + 2] - ref[i3 + 2];
+      if (dx * dx + dy * dy + dz * dz > lim) {
+        if (m === most) { this.moverN = m; return false; }
+        mv[i] = 1; list[m++] = i;
+      }
+    }
+    this.moverN = m;
+    return true;
+  }
+
+  /** may points i and j of one garment collide: -1 no (sewn together, the two sides of a seam, an attachment on its
+   *  host, neighbours on one piece), 0 yes; 1 points of two garments (kept crossRadius apart) */
+  private rule(i: number, j: number, skip2: number): number {
+    const { panelOf, uv, seamGroup, garmentOf, nearSeam, skipPanel } = this;
+    if (garmentOf && garmentOf[i] !== garmentOf[j]) return 1;
+    if (seamGroup && seamGroup[i] === seamGroup[j]) return -1;
+    if (nearSeam && nearSeam[i] && nearSeam[j] && panelOf && panelOf[i] !== panelOf[j]) return -1;
+    if (skipPanel && panelOf && (skipPanel[i] === panelOf[j] || skipPanel[j] === panelOf[i])) return -1;
+    if (panelOf && uv && panelOf[i] === panelOf[j]) {
+      const du = uv[i * 2] - uv[j * 2], dv = uv[i * 2 + 1] - uv[j * 2 + 1];
+      if (du * du + dv * dv < skip2) return -1;
+    }
+    return 0;
+  }
+
+  /**
+   * Spatial hash of cells R wide over the points where they are now (kept until the next build: the movers are looked
+   * up in it); each pair is looked at once, from the point whose cell comes first (its own cell and the 13 after it).
+   */
+  private buildPairs(R: number) {
+    const { pos, n } = this;
+    const R2 = R * R, skip2 = (this.selfRadius * 4) ** 2;
     const T = 1 << 15, mask = T - 1;
     const HX = 92837111, HY = 689287499, HZ = 283923481;
     if (this.hashStart.length !== T + 1) { this.hashStart = new Int32Array(T + 1); this.hashFill = new Int32Array(T); }
-    if (this.hashItems.length !== n) { this.hashItems = new Int32Array(n); this.hashKey = new Int32Array(n); this.hashCell = new Int32Array(n * 3); }
+    if (this.hashItems.length !== n) {
+      this.hashItems = new Int32Array(n); this.hashKey = new Int32Array(n); this.hashCell = new Int32Array(n * 3);
+      this.mover = new Uint8Array(n); this.movers = new Int32Array(n);
+    }
     const start = this.hashStart.fill(0), items = this.hashItems, keys = this.hashKey, cell = this.hashCell;
+    for (let i = 0; i < this.moverN; i++) this.mover[this.movers[i]] = 0;
+    this.moverN = 0;
+    this.cellR = R;
     for (let i = 0; i < n; i++) {
-      const cx = Math.floor(pos[i * 3] / r), cy = Math.floor(pos[i * 3 + 1] / r), cz = Math.floor(pos[i * 3 + 2] / r);
+      const cx = Math.floor(pos[i * 3] / R), cy = Math.floor(pos[i * 3 + 1] / R), cz = Math.floor(pos[i * 3 + 2] / R);
       cell[i * 3] = cx; cell[i * 3 + 1] = cy; cell[i * 3 + 2] = cz;
       const k = ((cx * HX) ^ (cy * HY) ^ (cz * HZ)) & mask;
       keys[i] = k; start[k]++;
@@ -384,13 +452,11 @@ export class ClothSim {
     const fill = this.hashFill.fill(0);
     for (let i = 0; i < n; i++) items[start[keys[i]] + fill[keys[i]]++] = i;
     const OFF = HALF_STENCIL;
+    let A = this.pairA, B = this.pairB, X = this.pairX, np = 0;
     for (let i = 0; i < n; i++) {
       const i3 = i * 3;
       const x = pos[i3], y = pos[i3 + 1], z = pos[i3 + 2];
       const cx = cell[i3], cy = cell[i3 + 1], cz = cell[i3 + 2];
-      const gi = garmentOf ? garmentOf[i] : 0, sgi = seamGroup ? seamGroup[i] : -1, pi = panelOf ? panelOf[i] : -1;
-      const nsi = nearSeam ? nearSeam[i] : 0, spi = skipPanel ? skipPanel[i] : -2, wi = invMass[i];
-      const ui = uv ? uv[i * 2] : 0, vi = uv ? uv[i * 2 + 1] : 0;
       for (let o = 0; o < OFF.length; o += 3) {
         const ox = cx + OFF[o], oy = cy + OFF[o + 1], oz = cz + OFF[o + 2], own = o === 0;
         const h = ((ox * HX) ^ (oy * HY) ^ (oz * HZ)) & mask;
@@ -400,33 +466,92 @@ export class ClothSim {
           // the bucket can hold other cells that hash the same: only this cell's points
           if (own ? j <= i || cell[j3] !== ox || cell[j3 + 1] !== oy || cell[j3 + 2] !== oz : cell[j3] !== ox || cell[j3 + 1] !== oy || cell[j3 + 2] !== oz) continue;
           const ex = pos[j3] - x, ey = pos[j3 + 1] - y, ez = pos[j3 + 2] - z;
-          const d2 = ex * ex + ey * ey + ez * ez;
-          if (d2 >= r2 || d2 < 1e-10) continue;
-          const wj = invMass[j];
-          if (garmentOf && gi !== garmentOf[j]) {
-            // two garments of an outfit: the layer contacts keep them on the right side, this only keeps points apart
-            if (d2 >= cr2) continue;
-            const d = Math.sqrt(d2), w = wi + wj;
-            if (!w) continue;
-            const c = (cr - d) / d / w;
-            pos[i3] -= ex * c * wi; pos[i3 + 1] -= ey * c * wi; pos[i3 + 2] -= ez * c * wi;
-            pos[j3] += ex * c * wj; pos[j3 + 1] += ey * c * wj; pos[j3 + 2] += ez * c * wj;
-            continue;
+          if (ex * ex + ey * ey + ez * ez >= R2) continue;
+          const rl = this.rule(i, j, skip2);
+          if (rl < 0) continue;
+          if (np === A.length) {
+            const m = Math.max(1024, A.length * 2);
+            const A2 = new Int32Array(m), B2 = new Int32Array(m), X2 = new Uint8Array(m);
+            A2.set(A); B2.set(B); X2.set(X); A = A2; B = B2; X = X2;
+            this.pairA = A; this.pairB = B; this.pairX = X;
           }
-          if (seamGroup && sgi === seamGroup[j]) continue;
-          if (nsi && nearSeam![j] && panelOf && pi !== panelOf[j]) continue; // the two sides of a seam
-          if (skipPanel && panelOf && (spi === panelOf[j] || skipPanel[j] === pi)) continue; // attachment on its host
-          if (panelOf && uv && pi === panelOf[j]) {
-            const du = ui - uv[j * 2], dv = vi - uv[j * 2 + 1];
-            if (du * du + dv * dv < skip2) continue; // neighbours on the same piece
-          }
-          const d = Math.sqrt(d2), w = wi + wj;
-          if (!w) continue; // both held in place (an outfit garment waiting to be dressed)
-          const c = (r - d) / d / w;
-          pos[i3] -= ex * c * wi; pos[i3 + 1] -= ey * c * wi; pos[i3 + 2] -= ez * c * wi;
-          pos[j3] += ex * c * wj; pos[j3 + 1] += ey * c * wj; pos[j3 + 2] += ez * c * wj;
+          A[np] = i; B[np] = j; X[np] = rl; np++;
         }
       }
+    }
+    this.pairN = np;
+    if (this.selfRef.length !== pos.length) this.selfRef = new Float32Array(pos.length);
+    this.selfRef.set(pos);
+    this.selfBuilds++;
+  }
+  private cellR = 1;
+
+  /** push points i and j apart when closer than the radius their rule gives (rl from rule) */
+  private selfPair(i: number, j: number, rl: number, r2: number, r: number, cr2: number, cr: number) {
+    const pos = this.pos, i3 = i * 3, j3 = j * 3;
+    const ex = pos[j3] - pos[i3], ey = pos[j3 + 1] - pos[i3 + 1], ez = pos[j3 + 2] - pos[i3 + 2];
+    const d2 = ex * ex + ey * ey + ez * ez;
+    if (d2 >= r2 || d2 < 1e-10) return;
+    // two garments of an outfit: the layer contacts keep them on the right side, this only keeps points apart
+    if (rl && d2 >= cr2) return;
+    const wi = this.invMass[i], wj = this.invMass[j];
+    const d = Math.sqrt(d2), w = wi + wj;
+    if (!w) return; // both held in place (an outfit garment waiting to be dressed)
+    const c = ((rl ? cr : r) - d) / d / w;
+    pos[i3] -= ex * c * wi; pos[i3 + 1] -= ey * c * wi; pos[i3 + 2] -= ez * c * wi;
+    pos[j3] += ex * c * wj; pos[j3 + 1] += ey * c * wj; pos[j3 + 2] += ez * c * wj;
+  }
+
+  /**
+   * Keep cloth layers from passing through each other: particles closer than selfRadius are pushed apart (points of
+   * two garments only closer than crossRadius). Goes over the candidate pairs (buildPairs) of the points that stayed
+   * within half the skin of where they were at the build: a pair of them now closer than selfRadius was closer than
+   * selfRadius + skin then, so it is listed. A point that moved further (a mover) is looked up on its own in the
+   * build's hash (its partners that stayed are within selfRadius + skin / 2 of it there), and the movers against each
+   * other. So every pair closer than selfRadius is found, as a fresh search would. The list is built again when too
+   * many points moved.
+   */
+  private selfCollide() {
+    const r = this.selfRadius, r2 = r * r;
+    const cr = Math.min(r, this.crossRadius), cr2 = cr * cr;
+    const skin = SELF_SKIN * r;
+    if (!this.pairsGood(skin)) this.buildPairs(r + skin);
+    this.selfPasses++;
+    const A = this.pairA, B = this.pairB, X = this.pairX, np = this.pairN, mv = this.mover, nm = this.moverN;
+    if (!nm) {
+      for (let p = 0; p < np; p++) this.selfPair(A[p], B[p], X[p], r2, r, cr2, cr);
+      return;
+    }
+    for (let p = 0; p < np; p++) if (!mv[A[p]] && !mv[B[p]]) this.selfPair(A[p], B[p], X[p], r2, r, cr2, cr);
+    const pos = this.pos, list = this.movers, skip2 = (r * 4) ** 2, R = this.cellR;
+    const T = 1 << 15, mask = T - 1, n = this.n;
+    const HX = 92837111, HY = 689287499, HZ = 283923481;
+    const start = this.hashStart, items = this.hashItems, cell = this.hashCell;
+    // a mover against the points that stayed (27 cells round it: the hash is of where they were)
+    for (let k = 0; k < nm; k++) {
+      const i = list[k], i3 = i * 3;
+      const cx = Math.floor(pos[i3] / R), cy = Math.floor(pos[i3 + 1] / R), cz = Math.floor(pos[i3 + 2] / R);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+        const ox = cx + dx, oy = cy + dy, oz = cz + dz;
+        const h = ((ox * HX) ^ (oy * HY) ^ (oz * HZ)) & mask;
+        const end = h + 1 < T ? start[h + 1] : n;
+        for (let q = start[h]; q < end; q++) {
+          const j = items[q], j3 = j * 3;
+          if (mv[j] || cell[j3] !== ox || cell[j3 + 1] !== oy || cell[j3 + 2] !== oz) continue;
+          const ex = pos[j3] - pos[i3], ey = pos[j3 + 1] - pos[i3 + 1], ez = pos[j3 + 2] - pos[i3 + 2];
+          if (ex * ex + ey * ey + ez * ez >= r2) continue;
+          const rl = this.rule(i, j, skip2);
+          if (rl >= 0) this.selfPair(i, j, rl, r2, r, cr2, cr);
+        }
+      }
+    }
+    // movers against each other
+    for (let a = 0; a < nm; a++) for (let b = a + 1; b < nm; b++) {
+      const i = list[a], j = list[b], i3 = i * 3, j3 = j * 3;
+      const ex = pos[j3] - pos[i3], ey = pos[j3 + 1] - pos[i3 + 1], ez = pos[j3 + 2] - pos[i3 + 2];
+      if (ex * ex + ey * ey + ez * ez >= r2) continue;
+      const rl = this.rule(i, j, skip2);
+      if (rl >= 0) this.selfPair(i, j, rl, r2, r, cr2, cr);
     }
   }
 
