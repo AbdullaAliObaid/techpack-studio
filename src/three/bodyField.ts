@@ -69,7 +69,26 @@ function headShape(t: number): Shape {
     cheek * (ga(th, F - 0.7, 0.35) + ga(th, F + 0.7, 0.35)) + lips * ga(th, F, 0.3) + chin * ga(th, F, 0.35) + occ * ga(th, B, 0.8);
 }
 
-export interface Calibration { torso: [number, number][]; neck: number; head?: number }
+export interface Calibration { torso: [number, number][]; neck: number; head?: number; leg?: [number, number][]; arm?: [number, number][] }
+
+/**
+ * Smooth (C1) scale through landmark [position, scale] pairs (Catmull-Rom), easing back to 1 over `fade` cm past the
+ * ends, so calibration never leaves a kink (a shading band) on the skin.
+ */
+function scaleAt(t: [number, number][] | undefined, h: number, fade = 8) {
+  if (!t || !t.length) return 1;
+  const ease = (u: number) => { const v = Math.max(0, Math.min(1, u)); return v * v * (3 - 2 * v); };
+  if (h <= t[0][0]) return 1 + (t[0][1] - 1) * (1 - ease((t[0][0] - h) / fade));
+  const l = t[t.length - 1];
+  if (h >= l[0]) return 1 + (l[1] - 1) * (1 - ease((h - l[0]) / fade));
+  let i = 0;
+  while (h > t[i + 1][0]) i++;
+  const p1 = t[i], p2 = t[i + 1], w = p2[0] - p1[0], u = (h - p1[0]) / w;
+  // tangents: zero at the ends (they ease out to 1), central differences inside
+  const m = (k: number) => (k <= 0 || k >= t.length - 1 ? 0 : ((t[k + 1][1] - t[k - 1][1]) / (t[k + 1][0] - t[k - 1][0])) * w);
+  const m1 = m(i), m2 = m(i + 1), u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * p1[1] + (u3 - 2 * u2 + u) * m1 + (-2 * u3 + 3 * u2) * p2[1] + (u3 - u2) * m2;
+}
 
 export class BodyField {
   f: BodyFrame;
@@ -90,19 +109,7 @@ export class BodyField {
     }
   }
 
-  private torsoScale(h: number) {
-    const t = this.cal.torso;
-    if (!t.length) return 1;
-    if (h <= t[0][0]) return 1 + (t[0][1] - 1) * Math.max(0, 1 - (t[0][0] - h) / 8);
-    for (let i = 0; i + 1 < t.length; i++) {
-      if (h <= t[i + 1][0]) {
-        const u = (h - t[i][0]) / (t[i + 1][0] - t[i][0]);
-        return t[i][1] + (t[i + 1][1] - t[i][1]) * u;
-      }
-    }
-    const l = t[t.length - 1];
-    return 1 + (l[1] - 1) * Math.max(0, 1 - (h - l[0]) / 8);
-  }
+  private torsoScale(h: number) { return scaleAt(this.cal.torso, h); }
 
   private build() {
     const f = this.f, H = f.H;
@@ -110,13 +117,13 @@ export class BodyField {
     const bx = (rows: Row[], pad = 2) => rows.reduce((m, r) => Math.max(m, Math.max(r.a, r.b) * 1.35 + Math.abs(r.cz) + pad), 0);
 
     // torso (group 0 = main body)
-    const tr = rowsFrom(f.torsoBottom, f.neckH + 3, 0.5, (h) => {
+    const tr = rowsFrom(f.torsoBottom, f.neckH + 4.5, 0.5, (h) => {
       const r = f.torsoRing(h);
       const s = this.torsoScale(h);
       return { ...r, a: r.a * s, b: r.b * s };
     });
     const tR = bx(tr);
-    P.push({ kind: 'tube', y0: f.torsoBottom, rows: tr, group: 0, box: [-tR, f.torsoBottom - 4, -tR, tR, f.neckH + 5, tR], map: (x, y, z, o) => { o[0] = x; o[1] = y; o[2] = z; } } as Tube);
+    P.push({ kind: 'tube', y0: f.torsoBottom, rows: tr, group: 0, box: [-tR, f.torsoBottom - 4, -tR, tR, f.neckH + 6.5, tR], map: (x, y, z, o) => { o[0] = x; o[1] = y; o[2] = z; } } as Tube);
     // stretch rows to 0.5 cm spacing
     (P[P.length - 1] as Tube & { dy?: number }).dy = 0.5;
 
@@ -128,7 +135,7 @@ export class BodyField {
     (P[P.length - 1] as Tube & { dy?: number }).dy = 0.5;
 
     // head
-    const Hh = f.headH, hy = f.neckH + 0.029 * H, hz = 0.016 * H;
+    const Hh = f.headH, hy = f.headY, hz = 0.016 * H;
     const hs = this.cal.head ?? 1; // head width / depth scale, calibrated to the head circumference
     const hd = rowsFrom(0, Hh, Hh / 60, (y) => {
       const t = y / Hh;
@@ -149,7 +156,7 @@ export class BodyField {
       const jx = side * f.shoulderJoint.x, jy = f.shoulderJoint.y, ang = side * f.armAngle;
       const ca = Math.cos(-ang), sa = Math.sin(-ang);
       const s0 = -f.armDome * 0.98;
-      const ar = rowsFrom(s0, f.armSeg + 1.5, 0.5, (s) => f.armRing(s, side));
+      const ar = rowsFrom(s0, f.armSeg + 1.5, 0.5, (s) => { const r = f.armRing(s, side), k = scaleAt(this.cal.arm, s, 6); return { ...r, a: r.a * k, b: r.b * k }; });
       const armMap = (x: number, y: number, z: number, o: Float64Array) => {
         const dx = x - jx, dy = y - jy;
         o[0] = dx * ca - dy * sa;
@@ -208,7 +215,7 @@ export class BodyField {
 
       // leg (group 2 = legs: smaller blend into the torso so the hip girth stays exact)
       const lx = side * f.legX;
-      const lg = rowsFrom(f.ankleH - 5, f.hipJointH + 4, 0.5, (h) => f.legRing(h, side));
+      const lg = rowsFrom(f.ankleH - 5, f.hipJointH + 4, 0.5, (h) => { const r = f.legRing(h, side), k = scaleAt(this.cal.leg, h, 6); return { ...r, a: r.a * k, b: r.b * k }; });
       const lR = bx(lg, 1);
       for (let q = first; q < P.length; q++) P[q].chain = armChain;
       const legFirst = P.length;
@@ -259,15 +266,19 @@ export class BodyField {
     const fc = Math.max(0, Math.min(last, fRow));
     const k = Math.min(last - 1, Math.floor(fc));
     const t = fc - k;
-    const r0 = p.rows[k], r1 = p.rows[k + 1];
-    const a = r0.a + (r1.a - r0.a) * t, b = r0.b + (r1.b - r0.b) * t;
-    const dx = o[0] - (r0.cx + (r1.cx - r0.cx) * t), dz = o[2] - (r0.cz + (r1.cz - r0.cz) * t);
+    // cubic (Catmull-Rom) across rows so the surface normal turns smoothly from row to row (no shading steps)
+    const R = p.rows, r0 = R[Math.max(0, k - 1)], r1 = R[k], r2 = R[k + 1], r3 = R[Math.min(last, k + 2)];
+    const t2 = t * t, t3 = t2 * t;
+    const w0 = -0.5 * t3 + t2 - 0.5 * t, w1 = 1.5 * t3 - 2.5 * t2 + 1, w2 = -1.5 * t3 + 2 * t2 + 0.5 * t, w3 = 0.5 * t3 - 0.5 * t2;
+    const a = Math.max(0.05, w0 * r0.a + w1 * r1.a + w2 * r2.a + w3 * r3.a), b = Math.max(0.05, w0 * r0.b + w1 * r1.b + w2 * r2.b + w3 * r3.b);
+    const dx = o[0] - (w0 * r0.cx + w1 * r1.cx + w2 * r2.cx + w3 * r3.cx), dz = o[2] - (w0 * r0.cz + w1 * r1.cz + w2 * r2.cz + w3 * r3.cz);
     let th = Math.atan2(dz / b, dx / a);
     if (th < 0) th += TAU;
     const jf = (th / TAU) * NA;
     const j = Math.min(NA - 1, Math.floor(jf));
     const u = jf - j;
-    const m = (r0.m[j] + (r0.m[j + 1] - r0.m[j]) * u) * (1 - t) + (r1.m[j] + (r1.m[j + 1] - r1.m[j]) * u) * t;
+    const mr = (r: Row) => r.m[j] + (r.m[j + 1] - r.m[j]) * u;
+    const m = w0 * mr(r0) + w1 * mr(r1) + w2 * mr(r2) + w3 * mr(r3);
     const rs = Math.hypot(a * m * Math.cos(th), b * m * Math.sin(th));
     const radial = Math.hypot(dx, dz) - rs;
     const over = fRow < 0 ? -fRow * dy : fRow > last ? (fRow - last) * dy : 0;
@@ -276,19 +287,25 @@ export class BodyField {
 
   /** Signed distance (negative inside). */
   eval(x: number, y: number, z: number, band = 6): number {
-    let main = 1e9, hand = 1e9, leg = 1e9, ear = 1e9, arm = 1e9;
+    let main = 1e9, hand = 1e9, legA = 1e9, legB = 1e9, ear = 1e9, arm = 1e9;
     for (const p of this.parts) {
       const bb = p.box;
       if (x < bb[0] - band || x > bb[3] + band || y < bb[1] - band || y > bb[4] + band || z < bb[2] - band || z > bb[5] + band) continue;
       const d = this.partDist(p, x, y, z);
       if (p.group === 0) main = smin(main, d, 2.4);
       else if (p.group === 1) hand = smin(hand, d, 0.5);
-      else if (p.group === 2) leg = smin(leg, d, 2.0);
+      else if (p.group === 2) { if (p.chain === 4) legB = smin(legB, d, 2.0); else legA = smin(legA, d, 2.0); }
       else if (p.group === 4) arm = Math.min(arm, d);
       else ear = Math.min(ear, d);
     }
-    let d = smin(main, leg, 1.0);
-    d = smin(d, arm, 1.1);
+    // the two legs only touch (no blend between them), so the crotch stays at the inseam
+    // a wide blend round the outside of the hips (thighs flow into the hips), a tight one at the crotch
+    const fr = this.f, side = Math.max(0, Math.min(1, (Math.abs(x) - 4) / 6));
+    const kl = 1.6 + 1.0 * side * side * Math.exp(-0.5 * ((y - (fr.crotchH + 3)) / 5) ** 2);
+    let d = smin(main, Math.min(legA, legB), kl);
+    // the arm flows into the shoulder (deltoid into trapezius and chest) but stays apart from the side under the arm
+    const f = fr, ka = 1.1 + 2.6 * Math.max(0, Math.min(1, (y - (f.shoulderH - 10)) / 8)) ** 2;
+    d = smin(d, arm, ka);
     d = smin(d, hand, 0.9);
     d = smin(d, ear, 0.35);
     return d;
@@ -340,6 +357,54 @@ export class BodyField {
     out[0] = (this.eval(x + e, y, z) - this.eval(x - e, y, z)) / (2 * e);
     out[1] = (this.eval(x, y + e, z) - this.eval(x, y - e, z)) / (2 * e);
     out[2] = (this.eval(x, y, z + e) - this.eval(x, y, z - e)) / (2 * e);
+  }
+
+  /**
+   * Tape reading around a limb section: rays from the centre c in the plane spanned by e1, e2 (unit vectors) out to the
+   * surface. With clipX, rays stop at the body's centre line x = 0 (where thighs touch, the tape runs between them).
+   */
+  tapeAround(c: number[], e1: number[], e2: number[], maxR: number, clipX = false): number {
+    const pts: [number, number][] = [];
+    for (let i = 0; i < 144; i++) {
+      const th = (i / 144) * TAU, ct = Math.cos(th), st = Math.sin(th);
+      const dx = e1[0] * ct + e2[0] * st, dy = e1[1] * ct + e2[1] * st, dz = e1[2] * ct + e2[2] * st;
+      let lim = maxR;
+      if (clipX && Math.abs(dx) > 1e-9 && (0 - c[0]) / dx > 0) lim = Math.min(lim, (0 - c[0]) / dx);
+      let lo = 0, hi = 0;
+      for (let r = 0.25; r <= lim + 1e-9; r += 0.25) {
+        if (this.eval(c[0] + dx * r, c[1] + dy * r, c[2] + dz * r) > 0) { hi = r; break; }
+        lo = r;
+      }
+      let r = lim;
+      if (hi) {
+        for (let it = 0; it < 18; it++) {
+          const mid = (lo + hi) / 2;
+          if (this.eval(c[0] + dx * mid, c[1] + dy * mid, c[2] + dz * mid) > 0) hi = mid; else lo = mid;
+        }
+        r = (lo + hi) / 2;
+      }
+      pts.push([ct * r, st * r]);
+    }
+    return hullLength(pts);
+  }
+
+  /** Tape around one leg at height h (side +1 = +x). */
+  legGirth(h: number, side: number) {
+    const r = this.f.legAt(h) * 2;
+    return this.tapeAround([side * this.f.legX, h, 0], [1, 0, 0], [0, 0, 1], r, true);
+  }
+
+  /** Point on the arm axis at distance s below the shoulder joint, and the plane across the arm there. */
+  armSection(s: number, side: number) {
+    const f = this.f, ang = side * f.armAngle;
+    const c = [side * f.shoulderJoint.x + Math.sin(ang) * s, f.shoulderJoint.y - Math.cos(ang) * s, 0];
+    return { c, e1: [Math.cos(ang), Math.sin(ang), 0], e2: [0, 0, 1] };
+  }
+
+  /** Tape around the arm at distance s below the shoulder joint, square to the arm. */
+  armGirth(s: number, side: number) {
+    const { c, e1, e2 } = this.armSection(s, side);
+    return this.tapeAround(c, e1, e2, this.f.armAt(s) * 1.8);
   }
 
   /** Tape reading around the body at height h (convex hull of the surface section), from a centre point. */
@@ -394,18 +459,31 @@ export function chainWeights(f: BodyFrame, c: number, y: number, s: number, bone
   w[0] = 1 - root; w[1] = root * (1 - shin); w[2] = root * shin;
 }
 
+/** Landmark girths of a body (cm): the torso marks bottom to top, the leg marks ankle to thigh, the arm marks. */
+export function bodyMarks(body: Body) {
+  const f = bodyFrame(body), g = limbGirths(body);
+  return {
+    torso: [[f.hipH, body.hips], [f.highHipH, g.highHip], [f.waistH, body.waist], [f.underbustH, g.underbust], [f.chestH, body.chest]] as [number, number][],
+    leg: [[f.ankleTapeH, g.ankle], [f.calfH, g.calf], [f.kneeH, g.knee], [f.thighH, g.thigh]] as [number, number][],
+    arm: [[f.bicepS, g.bicep], [f.armSeg, g.wrist]] as [number, number][],
+    neck: body.neck,
+    head: g.head,
+  };
+}
+
 /** Build a field whose surface tape-measures exactly to the body's girths. */
 export function calibratedField(body: Body): BodyField {
   const f = bodyFrame(body);
-  const marks: [number, number][] = [[f.hipH, body.hips], [f.waistH, body.waist], [f.chestH, body.chest]];
-  const head = limbGirths(body).head;
-  let cal: Calibration = { torso: marks.map(([h]) => [h, 1]), neck: 1, head: 1 };
+  const M = bodyMarks(body);
+  let cal: Calibration = { torso: M.torso.map(([h]) => [h, 1]), neck: 1, head: 1, leg: M.leg.map(([h]) => [h, 1]), arm: M.arm.map(([s]) => [s, 1]) };
   let field = new BodyField(body, cal);
-  for (let it = 0; it < 3; it++) {
+  for (let it = 0; it < 4; it++) {
     cal = {
-      torso: cal.torso.map(([h, s], i) => [h, s * (marks[i][1] / field.girthAt(h))]),
+      torso: cal.torso.map(([h, s], i) => [h, s * (M.torso[i][1] / field.girthAt(h))]),
       neck: cal.neck * (body.neck / field.girthAt(f.neckMeasureH, 0, f.neckRing(f.neckMeasureH).cz ?? 0, 12)),
-      head: (cal.head ?? 1) * (head / field.girthAt(f.headBandH, 0, f.headCz, 16)),
+      head: (cal.head ?? 1) * (M.head / field.girthAt(f.headBandH, 0, f.headCz, 16)),
+      leg: cal.leg!.map(([h, s], i) => [h, s * (M.leg[i][1] / field.legGirth(h, 1))]),
+      arm: cal.arm!.map(([v, s], i) => [v, s * (M.arm[i][1] / field.armGirth(v, 1))]),
     };
     field = new BodyField(body, cal);
   }
