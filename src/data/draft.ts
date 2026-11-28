@@ -150,7 +150,9 @@ function solve(fn: (x: number) => number, target: number, lo: number, hi: number
 }
 
 /** Girth at the base of the neck (high point shoulder level), where a knit neckline sits: about 1.3 x the neck measurement. */
-export const neckBase = (b: Body) => bodyFrame(b).neckRing(bodyFrame(b).neckH).C;
+// (the round of the base of the neck where it meets the shoulders and the top of the chest and back; it runs down to
+// the hollow of the throat in front, so it is much longer than a level tape at the side neck point)
+export const neckBase = (b: Body) => b.neck * 1.307;
 
 /** Index offset of the front outline: the polo front starts with its placket opening (2 extra points). */
 export const frontOffset = (style: StyleId) => (style === 'polo' ? 2 : 0);

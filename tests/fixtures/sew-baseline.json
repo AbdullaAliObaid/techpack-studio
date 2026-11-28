@@ -1,31 +1,31 @@
 {
  "basic-tee": {
-  "n": 165,
-  "sew": 1978467469,
-  "pos": 1210421264,
-  "particles": 2236,
-  "constraints": 12423
+  "n": 169,
+  "sew": 1165108604,
+  "pos": 199974846,
+  "particles": 2237,
+  "constraints": 12391
  },
  "boxy-tee": {
-  "n": 176,
-  "sew": 3304630899,
-  "pos": 374440629,
-  "particles": 2520,
-  "constraints": 14072
+  "n": 180,
+  "sew": 4263630348,
+  "pos": 1425484102,
+  "particles": 2527,
+  "constraints": 14100
  },
  "polo": {
-  "n": 204,
-  "sew": 174472487,
-  "pos": 1762314638,
-  "particles": 2446,
-  "constraints": 13554
+  "n": 208,
+  "sew": 3910371007,
+  "pos": 972482370,
+  "particles": 2454,
+  "constraints": 13561
  },
  "collared-tee": {
-  "n": 163,
-  "sew": 3822126083,
-  "pos": 496183542,
-  "particles": 2289,
-  "constraints": 12709
+  "n": 167,
+  "sew": 1803931035,
+  "pos": 326474789,
+  "particles": 2297,
+  "constraints": 12722
  },
  "button-up": {
   "n": 233,
