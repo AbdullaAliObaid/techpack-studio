@@ -3,7 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { type Project, type Outfit, type ThemePref, usePick } from '../store';
 import { CATALOG, migrateGarment } from '../data/catalog';
 import { samplePoly } from '../lib/geometry';
-import { listProjects } from '../lib/projects';
+import { listBroken, listProjects, rawProjects, restoreBackup, type BrokenProject } from '../lib/projects';
+import { downloadBlob, exportShareFile } from '../lib/share';
 import { Mark } from './Logo';
 import Icon from './Icon';
 import { Sketch } from './Sketches';
@@ -68,7 +69,8 @@ export default function Home() {
   const [drop, setDrop] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const refresh = useCallback(() => { setList(listProjects()); setOutfits(listOutfits()); }, []);
+  const [broken, setBroken] = useState<BrokenProject[]>([]);
+  const refresh = useCallback(() => { setList(listProjects()); setOutfits(listOutfits()); setBroken(listBroken()); }, []);
   const say = (m: string) => { setToast(m); window.setTimeout(() => setToast((t) => (t === m ? null : t)), 3600); };
   useEffect(() => { installOutfitFallback(); }, []);
 
@@ -86,6 +88,14 @@ export default function Home() {
     const r = await shareProjects(ps, os);
     if (r === 'downloaded') say('Saved a .techit file. Send it to anyone with tech-it.');
   };
+  const backUpAll = async () => {
+    // projects exactly as stored, so nothing the upgrade could not read is left out of the file
+    const blob = await exportShareFile(rawProjects(), listOutfits());
+    downloadBlob(blob, `tech-it-backup-${new Date().toISOString().slice(0, 10)}.techit`);
+    say('Saved a backup of all your projects.');
+  };
+  const restore = (b: BrokenProject) => { say(restoreBackup(b.id) ? `Restored "${b.name}".` : 'This backup still could not be opened.'); refresh(); };
+  const downloadRaw = (b: BrokenProject) => { downloadBlob(new Blob([b.json], { type: 'application/json' }), `${b.name.replace(/[^a-z0-9]+/gi, '_') || 'design'}.json`); };
   const active = screen === 'home';
 
   useEffect(() => { if (screen === 'home') refresh(); }, [screen, refresh]);
@@ -116,6 +126,7 @@ export default function Home() {
         <div className="home-bar-end">
         <button className="btn" onClick={() => fileRef.current?.click()} title="Open a .techit file someone shared with you"><Icon name="folder" size={16} /> Import</button>
         <input ref={fileRef} type="file" accept=".techit,application/json" multiple hidden aria-label="Import a .techit file" onChange={(e) => { void importFiles(e.target.files); e.target.value = ''; }} />
+        <button className="btn" onClick={() => { void backUpAll(); }} title="Save every project in one file"><Icon name="folder" size={16} /> Back up all projects</button>
         <div className="seg" role="group" aria-label="Appearance">
           {THEMES.map((t) => (
             <button key={t.id} className={theme === t.id ? 'on' : ''} aria-pressed={theme === t.id} aria-label={t.label} title={t.label} onClick={() => set({ theme: t.id })}>
@@ -207,6 +218,21 @@ export default function Home() {
                 );
               })}
             </ul>
+          )}
+
+          {broken.length > 0 && (
+            <section className="imported" aria-labelledby="brk-h">
+              <div className="home-section-head"><h2 id="brk-h">Couldn't open</h2><span className="muted">These are still saved. Nothing was deleted.</span></div>
+              <ul className="imp-list">
+                {broken.map((b) => (
+                  <li key={b.id} className="imp-row">
+                    <span className="imp-text"><b>{b.name}</b><small>Couldn't open this version. {b.reason}</small></span>
+                    <button className="btn small" disabled={!b.hasBackup} title={b.hasBackup ? 'Put back the copy saved before the last update' : 'No backup was made for this one'} onClick={() => restore(b)}>Restore backup</button>
+                    <button className="btn small" onClick={() => downloadRaw(b)}>Download raw file</button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
 
           {imported.length > 0 && (

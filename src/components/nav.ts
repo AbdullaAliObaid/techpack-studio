@@ -1,6 +1,7 @@
 import { useStore, type NewFlow, type Project } from '../store';
-import { freshProject } from '../store';
-import { deleteProject, listProjects, saveProject } from '../lib/projects';
+import { freshProject, upgradeProject } from '../store';
+import { droppedNotice } from './notify';
+import { deleteProject, droppedOf, listProjects, saveProject } from '../lib/projects';
 import { CATALOG, CATEGORIES, type Category, type Style } from '../data/catalog';
 import { installOutfitFallback, leaveOutfit, outfitApi } from './uiData';
 
@@ -46,8 +47,12 @@ export function openProject(p: Project) {
   leaveOutfit();
   const st = useStore.getState();
   if (st.project.id !== p.id) {
+    // the design goes through the upgrade first, so an old shape never reaches the editor as it was stored
+    const u = upgradeProject(p);
+    if (!u.project) { droppedNotice(p.name, u.dropped, true); return; }
     flushSave();
-    st.loadProject(p);
+    st.loadProject(u.project);
+    droppedNotice(u.project.name, [...u.dropped, ...droppedOf(p.id)]);
   }
   st.setScreen('editor');
 }

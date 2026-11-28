@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { makePreset, GARMENT_LABEL, type Piece, type PieceFabric } from './data/presets';
 import { withTextRings } from './lib/shapes';
+import { repairProject, SCHEMA_VERSION } from './lib/upgrade';
 import { migrateGarment, styleById, CATALOG, type StyleId } from './data/catalog';
 import { FABRICS } from './data/fabrics';
 import type { Design } from './data/designs';
@@ -52,6 +53,8 @@ export interface Project {
   /** set when the project came from someone else's shared file */
   imported?: { from?: string; at: number; fileName?: string };
   updatedAt: number;
+  /** version of the stored shape (SCHEMA_VERSION in src/lib/upgrade.ts), set on save */
+  schema?: number;
 }
 
 /**
@@ -507,6 +510,31 @@ export function migrateProject(p: Project): Project {
   return withCollar(withBuiltins(upgradeFront({ ...p, edits, garment: migrateGarment(p.garment), linkPattern: p.linkPattern ?? true })));
 }
 
+export interface Upgrade {
+  /** the project as this version opens it; null when nothing usable is left */
+  project: Project | null;
+  /** plain sentences about what was removed or replaced */
+  dropped: string[];
+}
+
+/**
+ * The one door every stored, backed up or shared project goes through: repair every level (src/lib/upgrade.ts), then the
+ * structural upgrades (migrateProject). Never throws. Safe to run again on its own output.
+ */
+export function upgradeProject(raw: unknown): Upgrade {
+  const r = repairProject(raw);
+  if (!r.project) return r;
+  try {
+    // repair again after the structural step: it can rebuild pieces, and anything that pointed at the old ones is dropped
+    const again = repairProject(migrateProject(r.project));
+    if (!again.project) return r;
+    return { project: again.project, dropped: [...r.dropped, ...again.dropped] };
+  } catch (err) {
+    // the structural step failed: keep the repaired project as it is
+    return { project: r.project, dropped: [...r.dropped, `Some newer features could not be added (${(err as Error)?.message ?? 'unknown error'}).`] };
+  }
+}
+
 /** Regrade every piece from one body to another, keeping the user's edits as offsets. */
 function regrade(p: Project, from: Body, to: Body, fitFrom: Fit = p.fit ?? 'regular', fitTo: Fit = p.fit ?? 'regular'): Piece[] {
   const a = draft(p.garment, from, fitFrom), b = draft(p.garment, to, fitTo);
@@ -923,7 +951,7 @@ export const useStore = create<State>((set, get) => {
       return true;
     },
     // older saves stored 'jacket' | 'shirt' | 'pants'; map them onto catalog styles
-    loadProject: (p) => set((s) => ({ project: migrateProject(p), past: [], future: [], selPiece: null, selPoint: null, fitToken: s.fitToken + 1, sections: {}, viewFace: 'outside', chartFace: 'outside', fabricScope: 'all' })),
+    loadProject: (p) => set((s) => ({ project: upgradeProject(p).project ?? s.project, past: [], future: [], selPiece: null, selPoint: null, fitToken: s.fitToken + 1, sections: {}, viewFace: 'outside', chartFace: 'outside', fabricScope: 'all' })),
     rename: (name) => set((s) => ({ project: { ...s.project, name, updatedAt: Date.now() } })),
 
     probe: null,

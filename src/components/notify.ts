@@ -37,3 +37,14 @@ export function dismissNotice(id?: string): void {
   if (n.once) remember(n.id);
   useStore.setState({ notices: st.notices.filter((x) => x !== n) });
 }
+
+/** Tell the person what an upgrade removed from a design (nothing shown when nothing was). `failed`: it could not open at all. */
+export function droppedNotice(name: string, dropped: string[], failed = false): void {
+  const list = [...new Set(dropped)];
+  if (!list.length) return;
+  const shown = list.slice(0, 4).join('. ');
+  const more = list.length > 4 ? ` And ${list.length - 4} more.` : '';
+  notify(failed
+    ? { id: `open-failed-${name}`, title: `Couldn't open "${name}"`, body: `${shown}. Your saved copy has not been changed. Find it on Home to restore a backup or download the file.`, tone: 'error' }
+    : { id: `upgrade-${name}`, title: `"${name}" was repaired`, body: `${shown}.${more} An untouched copy of the original is kept as a backup.`, tone: 'warn' });
+}
