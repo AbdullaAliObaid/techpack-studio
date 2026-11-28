@@ -60,3 +60,6 @@ components use `usePick(...)` selectors, keep that), `npx tsc --noEmit`, `npm ru
 - Merged wash rework (detailsWash.ts), notices, under/over trims, tag pictures, Export as button, real size print PDF, root scroll pin. Queue empty apart from DESIGN.md craft sweep and small issues (outfit drop target, outfit speed, right click in 3D).
 - In flight: agent/polish (wt-polish: outfit drop target, 3D right click menu, DESIGN.md craft sweep), agent/ofast (wt-ofast: outfit sim speed, 2x target).
 - In flight: agent/safe (wt-safe: schema version, upgradeProject, backups, fail soft, tests/compat.ts). Queued after agent/ofast: anatomy (traps, delts, pecs, lats, glutes, calves) in body.ts/bodyField keeping tape-measure accuracy; this should also fix the shirt shoulder pointing up (boxy shoulder corner, no trapezius slope).
+- 2026-11-29: merged agent/safe (upgradeProject, backups, Boundary, tests/compat.ts, CLAUDE.md rule 6). Single button removal (Hardware.skip, rowSlots).
+- In flight: agent/anatomy (wt-anatomy: full body anatomy, measurements drive shape, shoulder slope, back length), agent/prodpage (wt-prodpage: production checks page + PDF page, many checks, Tech pack tab attention ring, non-blocking notices, wash labels).
+- Paused: agent/ofast WIP committed in wt-ofast and pushed to origin wip/ofast (2 commits + WIP); restart after the two above.
