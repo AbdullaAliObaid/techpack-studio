@@ -25,6 +25,7 @@ type Cap = { r: number; pos: number[] };
 
 /** the grid value is clamped at this (cm): a point further off is "far", the clearance never exceeds it */
 const FAR = 4;
+const clampFar = (v: number) => (v < FAR ? v : FAR);
 /** slope blocks: this many grid cells a side, the slope map is grown by REACHB blocks (so reach = REACHB * B * res) */
 const B = 4, REACHB = 2;
 
@@ -42,7 +43,7 @@ function slopeMap(g: SDFGrid): SlopeMap {
   const { nx, ny, nz, data: d, res } = g, sy = nx, sz = nx * ny;
   const bx = Math.ceil((nx - 1) / B), by = Math.ceil((ny - 1) / B), bz = Math.ceil((nz - 1) / B);
   let L = new Float32Array(bx * by * bz);
-  const c = (v: number) => (v < FAR ? v : FAR);
+  const c = clampFar;
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) {
     const row = j * sy + k * sz, brow = Math.floor(j / B) * bx + Math.floor(k / B) * bx * by;
     for (let i = 0; i < nx - 1; i++) {
@@ -86,7 +87,7 @@ function clearance(g: SDFGrid, S: SlopeMap, x: number, y: number, z: number, t: 
   const i = Math.floor(fx), j = Math.floor(fy), k = Math.floor(fz);
   const u = fx - i, v = fy - j, w = fz - k;
   const sy = g.nx, sz = g.nx * g.ny, b = i + j * sy + k * sz, d = g.data;
-  const c = (q: number) => (q < FAR ? q : FAR);
+  const c = clampFar;
   const c00 = c(d[b]) * (1 - u) + c(d[b + 1]) * u, c10 = c(d[b + sy]) * (1 - u) + c(d[b + sy + 1]) * u;
   const c01 = c(d[b + sz]) * (1 - u) + c(d[b + sz + 1]) * u, c11 = c(d[b + sz + sy]) * (1 - u) + c(d[b + sz + sy + 1]) * u;
   const val = (c00 * (1 - v) + c10 * v) * (1 - w) + (c01 * (1 - v) + c11 * v) * w;
