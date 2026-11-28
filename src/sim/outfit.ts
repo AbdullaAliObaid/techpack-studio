@@ -21,6 +21,7 @@ import { EMPTY_EDITS } from '../data/edits';
 import { bodyFrame, type Body } from '../three/body';
 import { BodyCollider } from './collider';
 import { ClothSim } from './cloth';
+import { cullFor } from './cull';
 import { assemble, carryWithHead, contactCollider, displayPositions, warmStart, type BodyLike, type Garment3D, type PanelInst } from './setup';
 import type { DetailsMsg } from './details';
 import type { AttachDetailsMsg } from './detailsAttach';
@@ -177,6 +178,7 @@ export function assembleOutfit(items: OutfitInput[], body: Body, collider?: Clot
   if (layerIdx.length) { sim.layerIdx = layerIdx; sim.layerW = layerW; if (anySkip) sim.skipPanel = skipPanel; }
   // lined pieces keep their added thickness off the body in an outfit too
   sim.collider = thick.some((t) => t > 0) ? contactCollider(contact, col, thick) : contactCollider(contact, col);
+  sim.cull = cullFor(col, n, contact, thick);
 
   // ---- start shapes: outer garments go on over the inner ones ----
   const t0 = col.thickness;

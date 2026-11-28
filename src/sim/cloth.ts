@@ -6,6 +6,7 @@
 //   bend:    the two vertices across each interior edge keep their flat distance (fabric stiffness)
 //   sew:     seam vertices on two pieces are pulled together (zero length), like CLO's sewing lines
 
+import type { ColliderCull } from './cull';
 
 export interface ClothParams {
   sewCompliance: number;
@@ -45,6 +46,8 @@ export class ClothSim {
   maxCoord = 2000;
   recoveries = 0;
   private good: Float32Array | null = null;
+  /** skips body queries that can not hit (src/sim/cull.ts); set by setup / outfit next to the collider */
+  cull: ColliderCull | null = null;
   collider: { project(p: Float32Array, i: number, out: { nx: number; ny: number; nz: number; depth: number; vx?: number; vy?: number; vz?: number }): boolean } | null = null;
   // self collision
   selfRadius = 0;
@@ -206,6 +209,8 @@ export class ClothSim {
       if (this.contactCount) this.contacts(sewing ? 0.6 : 0.15);
       // body collision with friction
       if (this.collider) {
+        const cull = this.cull;
+        if (cull) cull.begin();
         for (let i = 0; i < n; i++) {
           const j = i * 3;
           if (pos[j + 1] < 0.3) {
@@ -214,7 +219,11 @@ export class ClothSim {
             pos[j] = prev[j] + (pos[j] - prev[j]) * 0.2;
             pos[j + 2] = prev[j + 2] + (pos[j + 2] - prev[j + 2]) * 0.2;
           }
-          if (this.collider.project(pos, j, nrm)) {
+          // a point that can not reach the skin this substep skips its query (exact, see src/sim/cull.ts)
+          if (cull && cull.skip(pos, i)) continue;
+          const hit = this.collider.project(pos, j, nrm);
+          if (cull) cull.after(pos, i, hit);
+          if (hit) {
             // slide relative to the skin underneath (the body may be moving)
             const mx = pos[j] - prev[j] - (nrm.vx ?? 0), my = pos[j + 1] - prev[j + 1] - (nrm.vy ?? 0), mz = pos[j + 2] - prev[j + 2] - (nrm.vz ?? 0);
             const dn = mx * nrm.nx + my * nrm.ny + mz * nrm.nz;

@@ -2,6 +2,7 @@
 // sew it along the built-in sewing lines (src/sim/seams.ts) plus the user's edits (custom seams,
 // pleats, attachments, user pieces from src/data/edits.ts), then let the solver drape it.
 
+import { cullFor } from './cull';
 import type { GarmentType, Piece } from '../data/presets';
 import { fabricById, fabricThickness } from '../data/fabrics';
 import { attachmentStack, combine, plyOf, reliefOf, reliefPly, stackOf, COUPLING, STACK_CAPS, type Stack } from '../data/stack';
@@ -1718,6 +1719,7 @@ export function assemble(type: GarmentType, pieces0: Piece[], body: Body, spacin
     });
   });
   if (thickest > 0) sim.collider = contactCollider(contact, body3d, thick);
+  sim.cull = cullFor(body3d, count, contact, thick);
   // the solver caps a constraint's impulse per substep (maxMove), and a heavier point moves less for the same impulse:
   // scaled up by the added weight, a lined garment closes its seams as fast as the unlined one
   if (heavier > 1) sim.maxMove *= heavier;
