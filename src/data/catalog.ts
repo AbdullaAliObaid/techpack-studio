@@ -78,5 +78,6 @@ export const styleById = (id: string): Style => CATALOG.find((s) => s.id === id)
 export function migrateGarment(g: string): StyleId {
   if (g === 'pants') return 'jeans';
   if (g === 'shirt') return 'button-up';
+  if (g === 'tshirt' || g === 't-shirt' || g === 'tee') return 'basic-tee';
   return (CATALOG.some((s) => s.id === g) ? g : 'jacket') as StyleId;
 }

@@ -4,6 +4,7 @@
 import type { BodyPreset, Outfit, Project, ShareFile } from '../store';
 import { migrateGarment, CATALOG } from '../data/catalog';
 import { uid } from './units';
+import { upgradeProject } from '../store';
 import { saveProject } from './projects';
 import { saveImportedBodies } from './projects';
 
@@ -141,7 +142,8 @@ export function importShareFile(sf: ShareFile & { from?: string }, opts: { fileN
   const projects = sf.projects.map((p) => {
     const id = uid() + uid();
     map.set(p.id, id);
-    const q: Project = { ...p, id, updatedAt: at, imported: { ...(from ? { from } : {}), at, ...(opts.fileName ? { fileName: opts.fileName } : {}) } };
+    const up = upgradeProject(p).project ?? p;
+    const q: Project = { ...up, id, updatedAt: at, imported: { ...(from ? { from } : {}), at, ...(opts.fileName ? { fileName: opts.fileName } : {}) } };
     saveProject(q);
     return q;
   });

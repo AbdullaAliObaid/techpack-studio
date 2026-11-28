@@ -15,6 +15,7 @@ import { copiesOf, instanceName } from './sides';
 import { Disclosure, LenInput, Row, Seg, Switch } from './controls';
 import type { DLayer } from './designDoc';
 import Icon from './Icon';
+import { notify } from './notify';
 
 type Mode = 'print' | 'stitch' | 'cut';
 const MAX_THREADS = 12;
@@ -41,16 +42,8 @@ export default function PhotoSheet() {
     return () => { window.removeEventListener(PHOTO_EVENT, onEvent); window.removeEventListener('paste', onPaste); };
   }, []);
 
-  if (err) {
-    return createPortal(
-      <div className="sheet-backdrop" role="presentation" onPointerDown={() => setErr(null)}>
-        <div className="sheet alert material" role="alertdialog" aria-labelledby="ph-err">
-          <h2 id="ph-err">Could not open that picture</h2>
-          <p className="group-note">{err}</p>
-          <button className="btn primary" onClick={() => setErr(null)}>OK</button>
-        </div>
-      </div>, document.body);
-  }
+  // a picture that cannot open is news, not a reason to dim the app: a notice that lets clicks through
+  useEffect(() => { if (err) { notify({ id: `photo-err-${err}`, title: 'Could not open that picture', body: err, tone: 'error' }); setErr(null); } }, [err]);
   return src ? <Sheet key={src.bmp.data.length + src.bmp.w} bmp={src.bmp} target={src.target} forDesign={src.forDesign} onClose={() => setSrc(null)} /> : null;
 }
 

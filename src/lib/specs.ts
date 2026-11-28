@@ -1,6 +1,6 @@
 import type { Piece, SpecDef, GarmentType } from '../data/presets';
 import { bbox, bezAt, bezTangent, dist, offsetInward, outlineLength, samplePoly, signedArea, sliceSpan, toBeziers, type Pt } from './geometry';
-import type { Attachment, Edits, Face, Hardware, Pleat, WashSequence } from '../data/edits';
+import { rowSlots, type Attachment, type Edits, type Face, type Hardware, type Pleat } from '../data/edits';
 import { shownBox } from './clipLayers';
 import { attachmentPolygons, attachmentShapes, outlinePolygon, SHAPES } from './shapes';
 import { builtinSeams, faceLabel, faceOf, instanceLabel, crownCount } from '../sim/seams';
@@ -621,9 +621,9 @@ export function trimsReport(pieces: Piece[], edits?: Edits, style?: StyleId): Tr
         push({ kind: 'hardware', item: 'Zip', detail: hardwareDetail(h, a), placement: where, qty: copies });
       } else if (a.buttonhole) {
         // a buttonhole is a sewing operation, not a bought trim: as long as the button is wide, plus 3 mm
-        push({ kind: 'buttonhole', item: 'Buttonhole', detail: `${round1(h.size * 10 + 3)} mm, ${h.holeStyle === 'keyhole' ? 'keyhole' : 'straight'}, ${h.holeDir === 'along' ? 'along the row' : 'across the row'}, stitched${a.thread ? `, thread ${a.thread}` : ', thread matched'}`, placement: where, qty: Math.max(1, Math.round(h.count ?? 1)) * copies });
+        push({ kind: 'buttonhole', item: 'Buttonhole', detail: `${round1(h.size * 10 + 3)} mm, ${h.holeStyle === 'keyhole' ? 'keyhole' : 'straight'}, ${h.holeDir === 'along' ? 'along the row' : 'across the row'}, stitched${a.thread ? `, thread ${a.thread}` : ', thread matched'}`, placement: where, qty: rowSlots(h).length * copies });
       } else {
-        push({ kind: 'hardware', item: HW_NAME[h.type] ?? cap(h.type), detail: hardwareDetail(h, a), placement: where, qty: Math.max(1, Math.round(h.count ?? 1)) * copies });
+        push({ kind: 'hardware', item: HW_NAME[h.type] ?? cap(h.type), detail: hardwareDetail(h, a), placement: where, qty: rowSlots(h).length * copies });
       }
     } else if (a.kind === 'label') {
       const r = labelReport(pieces, { ...edits!, attachments: [a] }, style)[0];
@@ -893,7 +893,7 @@ export function hardwareMarks(p: Piece, edits?: Edits): { name: string; /** hard
     const T = (q: Pt): Pt => ({ x: a.x + q.x * c - q.y * s, y: a.y + q.x * s + q.y * c });
     if (h.type === 'zipper') { out.push({ name: a.name, type: h.type, points: [], line: [T({ x: 0, y: -a.h / 2 }), T({ x: 0, y: a.h / 2 })] }); continue; }
     const n = Math.max(1, Math.round(h.count ?? 1)), sp = h.spacing ?? Math.max(1.5, h.size * 2);
-    out.push({ name: a.name, type: a.buttonhole ? 'buttonhole' : h.type, points: Array.from({ length: n }, (_, k) => ({ at: T({ x: (k - (n - 1) / 2) * sp, y: 0 }), r: Math.max(0.1, h.size / 2) })), ...(a.builtin ? { builtin: true } : {}), ...(a.buttonhole ? { slots: buttonholeSlots(a, true) } : {}) });
+    out.push({ name: a.name, type: a.buttonhole ? 'buttonhole' : h.type, points: rowSlots(h).map((k) => ({ at: T({ x: (k - (n - 1) / 2) * sp, y: 0 }), r: Math.max(0.1, h.size / 2) })), ...(a.builtin ? { builtin: true } : {}), ...(a.buttonhole ? { slots: buttonholeSlots(a, true) } : {}) });
   }
   return out;
 }
@@ -1214,7 +1214,7 @@ export function trimDetails(pieces: Piece[], edits?: Edits, style?: StyleId): Tr
     const sheen = a.sheen ? SHEEN_NAME[a.sheen] ?? a.sheen : undefined;
     if (a.kind === 'hardware' && a.hardware) {
       const h = a.hardware, m = hardwareMarks({ ...host!, id: a.pieceId }, { ...edits!, attachments: [a] })[0];
-      const n = h.type === 'zipper' ? 1 : Math.max(1, Math.round(h.count ?? 1));
+      const n = h.type === 'zipper' ? 1 : rowSlots(h).length;
       out.push({
         ...base, item: HW_NAME[h.type] ?? cap(h.type), material: hwMaterial(h), finish: sheen ?? (h.sheen ? SHEEN_NAME[h.sheen] : METAL.has(h.finish) ? 'Polished metal' : 'Matte'), colour: h.color ?? (h.zipper ? `${cap(h.finish)} teeth, tape ${h.zipper.tape}` : cap(h.finish)),
         thread: h.type === 'button' ? 'Matched to the fabric' : 'None', size: h.type === 'zipper' ? `${round1(a.h)} cm long, ${mm(h.size)} tape` : n > 1 ? `${mm(h.size)} diameter, ${n} in a row, ${round1(h.spacing ?? Math.max(1.5, h.size * 2))} cm apart` : `${mm(h.size)} diameter`,
@@ -1269,7 +1269,7 @@ export function constructionReport(type: GarmentType, pieces: Piece[], edits?: E
     const inner = edits?.insideFabric?.[p.id];
     if (inner && fabricKey(inner) !== fabricKey(p.fabric)) finishing.push(`${faceLabel(type, p, 'inside')} (${p.name}): ${fabricText(inner)}; outside is ${fabricText(p.fabric)}`);
   }
-  for (const c of productionChecks(pieces, edits)) finishing.push(c.resolved ? `Wash sequence: ${c.answer}` : `TO CONFIRM: ${c.text}`);
+  for (const c of productionChecks(pieces, edits)) { if (c.resolved) finishing.push(`${c.id === 'leather-wash' ? 'Wash sequence' : c.title}: ${c.answer}`); else if (c.level === 'confirm') finishing.push(`TO CONFIRM: ${c.text}`); }
   const collar = pieces.some((p) => p.role === 'collar') ? (edits?.collar === 'up' ? 'Collar shown popped up (under collar visible)' : 'Collar shown folded down') : undefined;
   const pleats = pleatReport(pieces, edits, type);
   const custom = (edits?.customSeams ?? []).flatMap((cs) => {
@@ -1281,42 +1281,9 @@ export function constructionReport(type: GarmentType, pieces: Piece[], edits?: E
   return { seams, finishing, collar, pleats, custom, detached, topstitch: top, hem: d.hem ? `${d.hem.needles} needle, ${round1(d.hem.depth)} cm` : undefined };
 }
 
-/* ---------- production checks ---------- */
-
-/** genuine leathers: they cannot go through standard industrial denim or garment washes */
-const GENUINE_LEATHER = new Set(['leather', 'suede']);
-/** cotton and denim cloths that are normally washed (rinse, enzyme, stone, garment dye) */
-const WASHED_COTTON = new Set(['denim', 'stretch-denim', 'selvedge-denim', 'raw-denim', 'white-denim', 'black-denim', 'canvas', 'duck', 'poplin', 'oxford', 'chambray', 'shirting-twill', 'flannel', 'seersucker', 'voile', 'jersey', 'rib', 'slub-jersey', 'pique', 'interlock', 'french-terry', 'fleece', 'waffle', 'corduroy', 'moleskin', 'waxed-cotton']);
-
-export const WASH_SEQUENCE_TEXT: Record<WashSequence, string> = {
-  prewash: 'Fabric panels are washed before the leather is sewn on. No wash after the leather is attached.',
-  garment: 'Garment is washed with the leather attached. Leather must be certified wash resistant for the named wash.',
-  none: 'No wash: fabric is used as delivered (raw), so nothing to wash around the leather.',
-};
-
-export interface ProductionCheck { id: string; title: string; text: string; resolved: boolean; answer?: string }
-
-/** Things the factory must be told that the pattern alone cannot say. */
-export function productionChecks(pieces: Piece[], edits?: Edits): ProductionCheck[] {
-  const ids: string[] = [];
-  for (const p of pieces) { ids.push(p.fabric.id); const inner = edits?.insideFabric?.[p.id]; if (inner) ids.push(inner.id); }
-  for (const a of edits?.attachments ?? []) { if (a.fabric?.id) ids.push(a.fabric.id); if (a.lining?.id) ids.push(a.lining.id); }
-  const leather = [...new Set(ids.filter((id) => GENUINE_LEATHER.has(id)))];
-  const cotton = [...new Set(ids.filter((id) => WASHED_COTTON.has(id)))];
-  const out: ProductionCheck[] = [];
-  if (leather.length && cotton.length) {
-    const denim = cotton.some((id) => id.includes('denim'));
-    const ws = edits?.washSequence;
-    out.push({
-      id: 'leather-wash',
-      title: `${denim ? 'Denim' : 'Cotton'} with genuine leather: wash sequence`,
-      text: `This garment mixes ${denim ? 'denim or cotton' : 'cotton'} with genuine leather. Say whether the fabric panels are pre-washed before the leather is sewn on, as leather cannot go through standard industrial denim washes.`,
-      resolved: !!ws,
-      ...(ws ? { answer: WASH_SEQUENCE_TEXT[ws] } : {}),
-    });
-  }
-  return out;
-}
+/* ---------- production checks (src/lib/prodChecks.ts) ---------- */
+export { productionChecks, WASH_SEQUENCE_TEXT, openChecks, checkRows, type ProductionCheck, type CheckRow } from './prodChecks';
+import { productionChecks } from './prodChecks';
 
 export interface NoteRow { no: number; text: string; piece: string }
 

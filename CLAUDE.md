@@ -12,6 +12,7 @@ React + TypeScript + Vite, three.js via @react-three/fiber, zustand store, cloth
 5. Garment edits (attachments, prints, custom seams, detached seams, pleats, user pieces, custom pose) use the types in
    `src/data/edits.ts` and the store actions in `src/store.ts`. Shapes for emblems/outlines come from `src/lib/shapes.ts`.
    Built-in seams with stable ids come from `src/sim/seams.ts`.
+6. Every new field on Project, Piece, Body, Edits or Attachment is optional or given a default in upgradeProject, and tests/compat.ts must pass.
 
 ## Map
 - `src/data/catalog.ts` garment library (categories, styles, construction details)
@@ -22,7 +23,8 @@ React + TypeScript + Vite, three.js via @react-three/fiber, zustand store, cloth
 - `src/sim/setup.ts` meshing, arrangement and sewing of pieces; `cloth.ts` XPBD solver; `worker.ts` simulation thread; `pose.ts` movement modes
 - `src/three/ClothView.tsx` renders body + cloth from the worker
 - `src/components/*` UI; `src/styles.css` tokens and styles
-- `tests/accuracy.ts`, `tests/drape.ts`, `tests/motion.ts`
+- `src/lib/upgrade.ts` repairs saved projects (defaults at every level), `src/lib/backups.ts` keeps untouched originals, `src/components/Boundary.tsx` error boundary
+- `tests/accuracy.ts`, `tests/drape.ts`, `tests/motion.ts`, `tests/compat.ts` (old project shapes, fixtures in `tests/fixtures/compat-*.json`)
 
 ## Commands
 `npm run dev`, `npm run build` (typecheck + bundle), `npm test`, `npm run test:drape`, `npm run test:motion`, `npm run test:clip` (slow; `QUICK=1` for standing only)

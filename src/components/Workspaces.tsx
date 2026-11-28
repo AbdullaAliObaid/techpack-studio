@@ -6,6 +6,7 @@ import { useOutfit } from './uiData';
 import { exportTechPack } from '../lib/exportPdf';
 import { CATALOG, migrateGarment } from '../data/catalog';
 import Icon from './Icon';
+import { CheckList, CheckSummary, useChecks } from './ProductionChecks';
 import { finishRows, hasFinish } from '../data/finish';
 
 const fitSoon = () => requestAnimationFrame(() => window.dispatchEvent(new Event('tps-fit')));
@@ -15,6 +16,7 @@ export function WorkspaceBar() {
   const { workspace, setWorkspace } = usePick('workspace', 'setWorkspace');
   const outfit = !!useOutfit();
   const list = visibleWorkspaces(outfit);
+  const { open: openCount } = useChecks();
   const scroller = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const [edge, setEdge] = useState({ l: false, r: false });
@@ -68,8 +70,11 @@ export function WorkspaceBar() {
         <div className="ws-track" ref={track} role="tablist" aria-label="Workspaces" onKeyDown={onKey}>
           {list.map((w, i) => (
             <button key={w.id} id={`ws-${w.id}`} role="tab" aria-selected={workspace === w.id} tabIndex={workspace === w.id ? 0 : -1} className={`ws-tab ${workspace === w.id ? 'on' : ''}`}
+              data-attn={w.id === 'techpack' && openCount > 0 ? '' : undefined}
+              aria-label={w.id === 'techpack' && openCount > 0 ? `${w.label}, ${openCount} production ${openCount === 1 ? 'check needs' : 'checks need'} an answer` : undefined}
               title={`${w.label}: ${w.blurb}${i < 9 ? ` (Ctrl or Cmd + ${i + 1})` : ''}`} onClick={() => go(w.id)}>
               <Icon name={w.icon} size={22} /><span>{w.label}</span>
+              {w.id === 'techpack' && openCount > 0 && <em className="ws-badge" aria-hidden="true">{openCount}</em>}
             </button>
           ))}
         </div>
@@ -99,6 +104,7 @@ export function useWorkspaceKeys() {
 
 export function TechPackPanel() {
   const { project, units } = usePick('project', 'units');
+  const { checks, open: openCount } = useChecks();
   const e = project.edits;
   const att = e?.attachments ?? [];
   const style = CATALOG.find((s) => s.id === migrateGarment(project.garment))?.name ?? 'Garment';
@@ -113,14 +119,19 @@ export function TechPackPanel() {
     { icon: 'patch', title: 'Detail sheets', note: `${designs} ${designs === 1 ? 'design' : 'designs'}, ${trims} ${trims === 1 ? 'trim or tag' : 'trims and tags'}` },
     ...(hasFinish(e?.finish) ? [{ icon: 'sparkle', title: 'Wash and distress', note: `${finishRows(project.garment, project.pieces, e?.finish, e?.attachments ?? []).length} processes with locations and process names` }] : []),
     ...((e?.edgeTrims?.length ?? 0) > 0 ? [{ icon: 'seams', title: 'Edge trims', note: `${e!.edgeTrims!.length} contrast thread, binding or piping runs in the materials list` }] : []),
+    ...(checks.length ? [{ icon: 'info', title: 'Production checks', note: `${checks.length} ${checks.length === 1 ? 'check' : 'checks'} with the decision made${openCount ? `, ${openCount} still to confirm` : ''}` }] : []),
     { icon: 'stripes', title: 'Bands', note: `${e?.bands?.length ?? 0} across the garment, shown in the cover render` },
     { icon: 'note', title: 'Notes', note: `${project.notes?.length ?? 0} drawn on the pattern` },
   ];
-  const exportPdf = () => {
+  // Doherty: the PDF takes a while, so the button shows progress, then a brief pulse when it is done
+  const [pdf, setPdf] = useState<'idle' | 'busy' | 'done'>('idle');
+  const exportPdf = async () => {
+    if (pdf === 'busy') return;
     const canvas = document.querySelector('.viewport canvas') as HTMLCanvasElement | null;
     let shot: string | null = null;
     try { shot = canvas ? canvas.toDataURL('image/png') : null; } catch { shot = null; }
-    void exportTechPack(project, units, shot);
+    setPdf('busy');
+    try { await exportTechPack(project, units, shot); setPdf('done'); window.setTimeout(() => setPdf('idle'), 1200); } catch { setPdf('idle'); }
   };
   return (
     <section className="ws-page techpack" aria-label="Tech pack">
@@ -129,8 +140,12 @@ export function TechPackPanel() {
           <h2>Tech pack</h2>
           <p>{project.name} · what the PDF will contain</p>
         </div>
-        <button className="btn primary" onClick={exportPdf}><Icon name="share" size={16} /> Export PDF</button>
+        <button className={`btn primary ${pdf === 'done' ? 'pulse-ok' : ''}`} onClick={exportPdf} aria-busy={pdf === 'busy'} disabled={pdf === 'busy'}>
+          <Icon name={pdf === 'busy' ? 'refresh' : pdf === 'done' ? 'check' : 'share'} size={16} /> {pdf === 'busy' ? 'Making the PDF…' : pdf === 'done' ? 'PDF ready' : 'Export PDF'}
+        </button>
       </header>
+      <p className="ws-note big">The cover uses the 3D view on the right, so <strong>pose and angle it</strong> the way you want it printed.</p>
+      <CheckSummary onJump={() => document.getElementById('production-checks')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })} />
       <ol className="tp-list">
         {rows.map((r, i) => (
           <li key={r.title}>
@@ -140,7 +155,13 @@ export function TechPackPanel() {
           </li>
         ))}
       </ol>
-      <p className="ws-note">The cover uses the 3D view on the right, so pose and angle it the way you want it printed.</p>
+      {checks.length > 0 && (
+        <section id="production-checks" className="pc-page" aria-label="Production checks" tabIndex={-1}>
+          <h3>Production checks</h3>
+          <p className="group-note">What the factory must know that the pattern alone cannot say. Each one has its own page in the PDF with your decision.</p>
+          <CheckList checks={checks} />
+        </section>
+      )}
     </section>
   );
 }

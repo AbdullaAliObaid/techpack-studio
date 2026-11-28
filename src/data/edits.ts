@@ -78,6 +78,8 @@ export interface Hardware {
   size: number;
   /** several in a row along the attachment's w (cm) direction, centre to centre spacing */
   count?: number;
+  /** positions in the row (0 = first) taken out one by one, eg a single button removed with right click */
+  skip?: number[];
   spacing?: number;
   /** zipper: open or closed (closed = the two sides are joined) */
   open?: boolean;
@@ -316,6 +318,8 @@ export interface Edits {
   collar?: 'down' | 'up';
   /** when cotton or denim is mixed with genuine leather: are the fabric panels washed before the leather goes on */
   washSequence?: WashSequence;
+  /** decisions on production checks (src/lib/prodChecks.ts): check id to the id of the choice made. Omitted: none made. */
+  checkChoices?: Record<string, string>;
   /** fabric on the inside face of a piece (under collar, placket facing, lining look); key = piece id */
   bands?: Band[];
   insideFabric?: Record<string, { id: string; color: number; hex?: string; pattern?: import('./fabrics').FabricPattern }>;
@@ -363,3 +367,11 @@ export interface Band {
 }
 
 export const EMPTY_EDITS: Edits = { attachments: [], customSeams: [], detachedSeams: [], pleats: [] };
+
+/** the positions of a hardware row that are still there (count minus skipped ones), in row order */
+export function rowSlots(h: { count?: number; skip?: number[] }, max = 60): number[] {
+  const n = Math.max(1, Math.min(max, Math.round(h.count ?? 1)));
+  const out: number[] = [];
+  for (let k = 0; k < n; k++) if (!h.skip?.includes(k)) out.push(k);
+  return out;
+}

@@ -2,11 +2,14 @@
 // bands and notes, and on the Design artboard for layers. One app styled menu, keyboard driven (arrows, Enter, Escape).
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
+import { rowSlots } from '../data/edits';
 import { matchingTrim } from '../data/construction';
 import { uid } from '../lib/units';
 import { copiesOf } from './sides';
 import { allPointsOf } from './multi';
 import { openPieceFlow } from './flow';
+import { hitCloth, focusHitMember } from '../three/hitCloth';
+import { attachmentAt, inspectPiece } from './inspect';
 import { delLayers, dupLayers, groupLayers, lockLayers, moveLayers } from './designOps';
 import Icon from './Icon';
 
@@ -17,6 +20,7 @@ let show: ((o: Open | null) => void) | null = null;
 export const openContextMenu = (x: number, y: number, items: MenuItem[]) => show?.({ x, y, items: items.filter((i) => i.sep || i.label) });
 
 const S = () => useStore.getState();
+const HW_WORD: Record<string, string> = { button: 'button', snap: 'snap', rivet: 'rivet', eyelet: 'eyelet', stud: 'stud', grommet: 'grommet' };
 const go = (ws: Parameters<ReturnType<typeof S>['setWorkspace']>[0], extra: Record<string, unknown> = {}) => { S().setWorkspace(ws); S().set(extra as never); };
 
 /** Move an attachment one step in the stack (later is on top). */
@@ -31,7 +35,7 @@ function stack(id: string, dir: 1 | -1) {
   useStore.setState((s) => ({ project: { ...s.project, edits: { ...s.project.edits!, attachments: next }, updatedAt: Date.now() } }));
 }
 
-function attachItems(id: string): MenuItem[] {
+function attachItems(id: string, slot?: number): MenuItem[] {
   const st = S();
   const a = (st.project.edits?.attachments ?? []).find((q) => q.id === id);
   if (!a) return [];
@@ -39,6 +43,15 @@ function attachItems(id: string): MenuItem[] {
   const pair = !!host && copiesOf(st.project.garment, host) === 2 && a.instance !== undefined;
   const partner = matchingTrim(st.project.edits?.attachments ?? [], a);
   const trim = a.kind === 'hardware' || a.kind === 'label' || a.kind === 'pocket' || a.kind === 'strap';
+  // one trim of a row (a placket's buttons): the one right clicked when known, else each listed
+  const slots = a.hardware && a.hardware.type !== 'zipper' ? rowSlots(a.hardware) : [];
+  const what = a.buttonhole ? 'buttonhole' : a.hardware ? (HW_WORD[a.hardware.type] ?? 'trim') : 'trim';
+  const pw = a.buttonhole ? 'button' : 'buttonhole';
+  const one: MenuItem[] = slots.length > 1 ? (slot !== undefined && slots.includes(slot) ? [slot] : slots).flatMap((k) => [
+    { label: slot !== undefined ? `Remove this ${what}` : `Remove ${what} ${k + 1}`, icon: 'minus', danger: true, onClick: () => st.removeRowItem(id, k) },
+    ...(partner ? [{ label: slot !== undefined ? `Remove this ${what} and its ${pw}` : `Remove ${what} ${k + 1} and its ${pw}`, icon: 'minus', danger: true, onClick: () => st.removeRowItem(id, k, true) }] : []),
+  ]) : [];
+  const skipped = a.hardware?.skip?.length ?? 0;
   return [
     { label: 'Edit', icon: 'select', onClick: () => { go(trim ? 'trims' : 'design', { designMode: 'insert', designTab: 'edit', selAttachment: id, tool: 'select' }); } },
     { label: 'Duplicate', icon: 'copy', onClick: () => { const n = st.duplicateAttachment(id); if (n) st.set({ selAttachment: n }); } },
@@ -47,7 +60,8 @@ function attachItems(id: string): MenuItem[] {
     { label: 'Bring forward', icon: 'up', onClick: () => stack(id, 1) },
     { label: 'Send back', icon: 'down', onClick: () => stack(id, -1) },
     { sep: true, label: '' },
-    { label: 'Delete', icon: 'trash', danger: true, hint: 'Del', onClick: () => { st.removeAttachment(id); st.set({ selAttachment: null }); } },
+    ...(one.length ? [...one, ...(skipped ? [{ label: `Bring back ${skipped} removed`, icon: 'plus', onClick: () => st.restoreRow(id) }] : []), { sep: true, label: '' }] : skipped ? [{ label: `Bring back ${skipped} removed`, icon: 'plus', onClick: () => st.restoreRow(id) }] : []),
+    { label: slots.length > 1 ? `Delete all ${slots.length}` : 'Delete', icon: 'trash', danger: true, hint: 'Del', onClick: () => { st.removeAttachment(id); st.set({ selAttachment: null }); } },
     ...(partner ? [{ label: a.buttonhole ? 'Delete with its button' : 'Delete with its buttonhole', icon: 'trash', danger: true, onClick: () => { st.removeAttachment(id); st.removeMatch(); } }] : []),
   ];
 }
@@ -118,12 +132,31 @@ function chartItems(t: HTMLElement): MenuItem[] | null {
   const pieceId = el?.dataset.piece;
   const inst = Number(el?.dataset.inst ?? 0);
   if (!kind || !el) return null;
-  if (kind === 'attach' || kind === 'handle') { const id = el.dataset.att!; st.set({ selAttachment: id, selPiece: pieceId ?? st.selPiece }); return attachItems(id); }
+  if (kind === 'attach' || kind === 'handle') { const id = el.dataset.att!; st.set({ selAttachment: id, selPiece: pieceId ?? st.selPiece }); const sl = (t.closest('[data-slot]') as HTMLElement | null)?.dataset.slot; return attachItems(id, sl !== undefined ? Number(sl) : undefined); }
   if (kind === 'point' && pieceId) { if (!(st.selMulti.length > 1 && st.selMulti.some((i) => i.pointId === el.dataset.point))) st.select(pieceId, el.dataset.point!); return pointItems(pieceId, el.dataset.point!); }
   if (kind === 'pleat') { const id = el.dataset.pleat!; st.set({ selPleat: id }); return [{ label: 'Delete pleat', icon: 'trash', danger: true, hint: 'Del', onClick: () => st.removePleat(id) }]; }
   if (kind === 'ghost' && pieceId) { st.select(pieceId, null); return [{ label: 'Edit in Seams', icon: 'seams', onClick: () => go('seams', { selPiece: pieceId }) }, { sep: true, label: '' }, { label: 'Delete piece', icon: 'trash', danger: true, hint: 'Del', onClick: () => st.removePiece(pieceId) }]; }
   if ((kind === 'piece' || kind === 'edge') && pieceId) { st.set({ selPiece: pieceId, selInstance: inst, selPoint: null }); return pieceItems(pieceId, inst); }
   return null;
+}
+
+/** Right click on the 3D garment (Edit mode): the design or trim under the pointer, else the piece. Camera mode has no menu. */
+function clothItems(x: number, y: number): MenuItem[] | null {
+  const st = S();
+  if (st.view3dMode !== 'edit' || st.pullMode) return null;
+  const h = hitCloth(x, y);
+  if (!h) return null;
+  // in an outfit the garment under the pointer becomes the active one first
+  focusHitMember(h);
+  const a = attachmentAt(h.pieceId, h.instance ?? 0, h.x, h.y);
+  if (a) { S().set({ selAttachment: a.id, selPiece: S().project.pieces.some((p) => p.id === h.pieceId) ? h.pieceId : S().selPiece }); return attachItems(a.id); }
+  const piece = S().project.pieces.find((p) => p.id === h.pieceId);
+  if (!piece) return null;
+  S().set({ selPiece: h.pieceId, selInstance: h.instance ?? 0, selPoint: null, selAttachment: null });
+  return [
+    { label: 'Edit fabric', icon: 'stitch', onClick: () => inspectPiece(h.pieceId, h.instance ?? 0) },
+    { label: 'Select piece', icon: 'select', onClick: () => S().set({ selPiece: h.pieceId, selInstance: h.instance ?? 0 }) },
+  ];
 }
 
 function artboardItems(t: HTMLElement): MenuItem[] | null {
@@ -151,6 +184,7 @@ export function ContextMenuHost() {
   const ref = useRef<HTMLDivElement>(null);
   const press = useRef<{ t: number; x: number; y: number } | null>(null);
   useEffect(() => { show = setM; return () => { show = null; }; }, []);
+  const rdown = useRef<{ x: number; y: number } | null>(null);
   useEffect(() => {
     const build = (target: EventTarget | null, x: number, y: number) => {
       // the chart captures the pointer, so the event target is the whole svg: ask what is really under the pointer
@@ -158,6 +192,14 @@ export function ContextMenuHost() {
       const t = (under && (target as Element | null)?.closest?.('.editor-svg, .dz-slot svg') && (under.closest('.editor-svg, .dz-slot svg') ? under : null)) || (target as HTMLElement | null);
       if (!t?.closest) return false;
       if (S().screen !== 'editor') return false;
+      if (t.closest('.viewport canvas')) {
+        // a right button drag pans the camera: no menu when the pointer travelled
+        if (rdown.current && Math.hypot(x - rdown.current.x, y - rdown.current.y) > 5) return false;
+        const cloth = clothItems(x, y);
+        if (!cloth) return false;
+        setM({ x, y, items: cloth });
+        return true;
+      }
       const inChart = t.closest('.editor-svg');
       const inBoard = t.closest('.dz-slot svg');
       const items = inChart ? chartItems(t) : inBoard ? artboardItems(t) : null;
@@ -168,7 +210,7 @@ export function ContextMenuHost() {
     const ctx = (e: MouseEvent) => { if (build(e.target, e.clientX, e.clientY)) e.preventDefault(); else setM(null); };
     // press and hold with a finger or Pencil
     const down = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse') return;
+      if (e.pointerType === 'mouse') { if (e.button === 2) rdown.current = { x: e.clientX, y: e.clientY }; return; }
       window.clearTimeout(press.current?.t);
       const x = e.clientX, y = e.clientY, target = e.target;
       press.current = { x, y, t: window.setTimeout(() => { if (build(target, x, y)) navigator.vibrate?.(8); }, 550) };

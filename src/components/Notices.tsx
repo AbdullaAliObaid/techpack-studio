@@ -1,5 +1,7 @@
 // Host for important notices (see notify.ts). A round "i" rises from below the screen to the bottom centre, then grows in
-// place into a card with the title, the message and a "Got it" button. Esc or Enter close it; the next notice follows.
+// place into a card with the title, the message and a "Got it" button. It never blocks the app: no dimming, no focus
+// trap, clicks outside the card reach the app. It only takes focus when the person was last using the keyboard.
+// Esc closes it while it has focus; the next notice follows.
 // Reduced motion: the badge and card simply fade.
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '../store';
@@ -15,12 +17,18 @@ export default function Notices() {
   // the factory needs an answer (eg the wash sequence for leather with cotton or denim): say so as soon as it applies
   const project = useStore((s) => s.project);
   useEffect(() => {
-    const c = productionChecks(project.pieces, project.edits).find((x) => !x.resolved);
+    const c = productionChecks(project.pieces, project.edits).find((x) => !x.resolved && x.level === 'confirm');
     const key = `${project.id}:${c?.id}`;
-    if (c && !told.current.has(key)) { told.current.add(key); notify({ id: `check-${c.id}`, title: c.title, body: 'The factory needs an answer before it can make this. Open the Review tab, Production checks, and choose one. It prints in the tech pack.', tone: 'warn', action: { label: 'Open Review', run: () => useStore.getState().setWorkspace('review') } }); }
+    if (c && !told.current.has(key)) { told.current.add(key); notify({ id: `check-${c.id}`, title: c.title, body: 'The factory needs an answer before it can make this. Open the Tech pack tab, Production checks, and choose one. It prints in the tech pack.', tone: 'warn', action: { label: 'Open Tech pack', run: () => useStore.getState().setWorkspace('techpack') } }); }
   }, [project.id, project.pieces, project.edits]);
   const told = useRef(new Set<string>());
   const ok = useRef<HTMLButtonElement>(null);
+  const kbd = useRef(false);
+  useEffect(() => {
+    const k = () => { kbd.current = true; }, m = () => { kbd.current = false; };
+    window.addEventListener('keydown', k, true); window.addEventListener('pointerdown', m, true);
+    return () => { window.removeEventListener('keydown', k, true); window.removeEventListener('pointerdown', m, true); };
+  }, []);
   const from = useRef<HTMLElement | null>(null);
   const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -31,16 +39,15 @@ export default function Notices() {
   }, [first, shown]);
   useEffect(() => {
     if (!shown) return;
-    if (!from.current) from.current = document.activeElement as HTMLElement | null;
     setPhase('rise');
     const t = window.setTimeout(() => setPhase('open'), reduced ? 30 : 520);
     return () => window.clearTimeout(t);
   }, [shown, reduced]);
+  // focus moves to the card only for keyboard users, and is given back when it closes
   useEffect(() => {
-    if (phase !== 'open') return;
+    if (phase !== 'open' || !kbd.current) return;
+    from.current = document.activeElement as HTMLElement | null;
     ok.current?.focus({ preventScroll: true });
-    const t = window.setTimeout(() => { if (document.activeElement !== ok.current) ok.current?.focus({ preventScroll: true }); }, 80);
-    return () => window.clearTimeout(t);
   }, [phase]);
 
   const close = () => {
@@ -49,32 +56,20 @@ export default function Notices() {
     setPhase('close');
     window.setTimeout(() => {
       dismissNotice(id);
-      if (!useStore.getState().notices.length) { from.current?.focus?.(); from.current = null; }
+      if (from.current && document.activeElement === ok.current) from.current.focus?.();
+      from.current = null;
     }, reduced ? 30 : 180);
   };
 
-  useEffect(() => {
-    if (!shown || phase !== 'open') return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || (e.key === 'Enter' && !(e.target as HTMLElement).closest?.('button'))) { e.preventDefault(); e.stopPropagation(); close(); }
-      if (e.key === 'Tab') { // keep focus inside the card while it is open
-        const bs = Array.from(document.querySelectorAll<HTMLElement>('.notice-card button'));
-        if (!bs.length) return;
-        const i = bs.indexOf(document.activeElement as HTMLElement);
-        e.preventDefault(); bs[(i + (e.shiftKey ? bs.length - 1 : 1)) % bs.length].focus();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  });
+  // Esc closes the card only while focus is in it, so it never takes the key from the app
+  const onCardKey = (e: React.KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
 
   if (!shown) return null;
   const tone = shown.tone ?? 'info';
   const open = phase === 'open';
   return (
     <div className="notice-layer" data-phase={phase} data-tone={tone}>
-      {open && <div className="notice-scrim" onClick={close} aria-hidden="true" />}
-      <div className="notice-card material" role="alertdialog" aria-modal="true" aria-labelledby="notice-title" aria-describedby="notice-body" data-open={open || undefined}>
+      <div className="notice-card material" role="alert" aria-labelledby="notice-title" aria-describedby="notice-body" data-open={open || undefined} onKeyDown={onCardKey}>
         <span className="notice-badge" aria-hidden="true">{tone === 'info' ? 'i' : '!'}</span>
         <div className="notice-content" aria-hidden={!open}><div className="notice-inner">
           <h2 id="notice-title">{shown.title}</h2>

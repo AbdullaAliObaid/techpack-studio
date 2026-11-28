@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { makePreset, GARMENT_LABEL, type Piece, type PieceFabric } from './data/presets';
 import { withTextRings } from './lib/shapes';
+import { repairProject, SCHEMA_VERSION } from './lib/upgrade';
 import { migrateGarment, styleById, CATALOG, type StyleId } from './data/catalog';
 import { FABRICS } from './data/fabrics';
 import type { Design } from './data/designs';
@@ -9,7 +10,7 @@ import { DEFAULT_BODY, type Body } from './three/body';
 import { draft, regradePoints, type Fit } from './data/draft';
 import { bezAt, toBeziers, type PPoint, type Pt } from './lib/geometry';
 import { fromUnit, uid, type Units } from './lib/units';
-import { pleatIntakeOf, EMPTY_EDITS, ZERO_POSE, type Face, type Attachment, type CustomPose, type CustomSeam, type Edits, type EdgeRef, type Placement, type Pleat } from './data/edits';
+import { rowSlots, pleatIntakeOf, EMPTY_EDITS, ZERO_POSE, type Face, type Attachment, type CustomPose, type CustomSeam, type Edits, type EdgeRef, type Placement, type Pleat } from './data/edits';
 import { FEMALE_BODY, MALE_BODY } from './three/body';
 import { applyMoves, linkedMoves } from './data/symmetry';
 import { rejoinSide, splitSide } from './data/split';
@@ -52,6 +53,8 @@ export interface Project {
   /** set when the project came from someone else's shared file */
   imported?: { from?: string; at: number; fileName?: string };
   updatedAt: number;
+  /** version of the stored shape (SCHEMA_VERSION in src/lib/upgrade.ts), set on save */
+  schema?: number;
 }
 
 /**
@@ -345,6 +348,7 @@ export interface State {
   duplicateAttachment: (id: string) => string | null;
   setCollar: (c: 'down' | 'up') => void;
   setWashSequence: (w: import('./data/edits').WashSequence) => void;
+  setCheckChoice: (id: string, choice: string | undefined) => void;
   /** include or leave out one tech pack close-up page (point of interest id) */
   setTechpackInclude: (id: string, include: boolean) => void;
   /** a front that buttons: worn buttoned or open */
@@ -364,6 +368,10 @@ export interface State {
   /** the partner (buttonhole or button) of the trim just removed, offered for removal in the same undo step */
   removedMatch: { id: string; name: string; removed: string } | null;
   removeMatch: () => void;
+  /** takes one trim out of a row (button k of a placket), and the matching buttonhole k with it when asked; the last one removes the row */
+  removeRowItem: (id: string, k: number, withPartner?: boolean) => void;
+  /** brings back every trim taken out of a row */
+  restoreRow: (id: string) => void;
   /** brings back the style trims that were removed (Edits.removedBuiltins) */
   restoreStyleTrims: () => number;
   addCustomSeam: (s: Omit<CustomSeam, 'id'>) => string;
@@ -501,6 +509,31 @@ export function migrateProject(p: Project): Project {
   // cut text from before the letters were traced from the real font: trace them now (lazily, once, on the main thread)
   if (edits?.attachments?.some((a) => a.outline === 'shape' && a.shape === 'text')) edits = { ...edits, attachments: edits.attachments.map(withTextRings) };
   return withCollar(withBuiltins(upgradeFront({ ...p, edits, garment: migrateGarment(p.garment), linkPattern: p.linkPattern ?? true })));
+}
+
+export interface Upgrade {
+  /** the project as this version opens it; null when nothing usable is left */
+  project: Project | null;
+  /** plain sentences about what was removed or replaced */
+  dropped: string[];
+}
+
+/**
+ * The one door every stored, backed up or shared project goes through: repair every level (src/lib/upgrade.ts), then the
+ * structural upgrades (migrateProject). Never throws. Safe to run again on its own output.
+ */
+export function upgradeProject(raw: unknown): Upgrade {
+  const r = repairProject(raw);
+  if (!r.project) return r;
+  try {
+    // repair again after the structural step: it can rebuild pieces, and anything that pointed at the old ones is dropped
+    const again = repairProject(migrateProject(r.project));
+    if (!again.project) return r;
+    return { project: again.project, dropped: [...r.dropped, ...again.dropped] };
+  } catch (err) {
+    // the structural step failed: keep the repaired project as it is
+    return { project: r.project, dropped: [...r.dropped, `Some newer features could not be added (${(err as Error)?.message ?? 'unknown error'}).`] };
+  }
 }
 
 /** Regrade every piece from one body to another, keeping the user's edits as offsets. */
@@ -919,7 +952,7 @@ export const useStore = create<State>((set, get) => {
       return true;
     },
     // older saves stored 'jacket' | 'shirt' | 'pants'; map them onto catalog styles
-    loadProject: (p) => set((s) => ({ project: migrateProject(p), past: [], future: [], selPiece: null, selPoint: null, fitToken: s.fitToken + 1, sections: {}, viewFace: 'outside', chartFace: 'outside', fabricScope: 'all' })),
+    loadProject: (p) => set((s) => ({ project: upgradeProject(p).project ?? s.project, past: [], future: [], selPiece: null, selPoint: null, fitToken: s.fitToken + 1, sections: {}, viewFace: 'outside', chartFace: 'outside', fabricScope: 'all' })),
     rename: (name) => set((s) => ({ project: { ...s.project, name, updatedAt: Date.now() } })),
 
     probe: null,
@@ -1047,6 +1080,7 @@ export const useStore = create<State>((set, get) => {
     },
     setCollar: (c) => { get().commit(); setEdits((e) => ({ ...e, collar: c })); },
     setWashSequence: (w) => { get().commit(); setEdits((e) => ({ ...e, washSequence: w })); },
+    setCheckChoice: (id, choice) => { get().commit(); setEdits((e) => { const m = { ...(e.checkChoices ?? {}) }; if (choice) m[id] = choice; else delete m[id]; return { ...e, checkChoices: m }; }); },
     setTechpackInclude: (id, include) => setEdits((e) => { const rest = (e.techpackSkip ?? []).filter((q) => q !== id); return { ...e, techpackSkip: include ? rest : [...rest, id] }; }),
     setClosure: (c) => { get().commit(); setEdits((e) => ({ ...e, closure: c })); },
     setInsideFabric: (pieceId, fabric) => {
@@ -1095,6 +1129,21 @@ export const useStore = create<State>((set, get) => {
         ...(a0?.builtin && !replaced ? { removedBuiltins: [...(e.removedBuiltins ?? []), builtinKey(a0, pieces)] } : {}),
       }));
       set((s) => ({ selAttachment: s.selAttachment === id ? null : s.selAttachment, removedMatch: m && a0 ? { id: m.id, name: m.name, removed: a0.name } : null }));
+    },
+    removeRowItem: (id, k, withPartner) => {
+      const atts = get().project.edits?.attachments ?? [];
+      const a = atts.find((q) => q.id === id);
+      if (!a?.hardware) return;
+      const partner = withPartner ? matchingTrim(atts, a) : undefined;
+      const left = rowSlots(a.hardware).filter((s) => s !== k);
+      if (!left.length) { get().removeAttachment(id); if (partner) get().removeMatch(); return; }
+      get().commit();
+      const skipIn = (q: typeof a) => ({ ...q, hardware: { ...q.hardware!, skip: [...new Set([...(q.hardware!.skip ?? []), k])].sort((x, y) => x - y) } });
+      setEdits((e) => ({ ...e, attachments: e.attachments.map((q) => (q.id === id || (partner && q.id === partner.id) ? skipIn(q) : q)) }));
+    },
+    restoreRow: (id) => {
+      get().commit();
+      setEdits((e) => ({ ...e, attachments: e.attachments.map((q) => (q.id === id && q.hardware ? { ...q, hardware: { ...q.hardware, skip: undefined } } : q)) }));
     },
     removeMatch: () => {
       const m = get().removedMatch;

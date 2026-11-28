@@ -61,7 +61,9 @@ async function main() {
   const r = importShareFile(sf, { fileName: 'shirt.techit', saveOutfit: (o) => saved.push(o) });
   ok('import re-ids the project', r.projects[0].id !== p.id && listProjects().some((q) => q.id === r.projects[0].id));
   ok('import marks it imported', r.projects[0].imported?.from === 'Sam' && r.projects[0].imported?.fileName === 'shirt.techit' && listImported().length === 1);
-  ok('import keeps the content', JSON.stringify({ ...r.projects[0], id: 0, updatedAt: 0, imported: 0 }) === JSON.stringify({ ...p, id: 0, updatedAt: 0, imported: 0 }) || JSON.stringify(r.projects[0].edits) === JSON.stringify(p.edits));
+  // the import runs the upgrade (style trims added once, defaults filled), so compare what the person made: key order aside
+  const sorted = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+  ok('import keeps the content', sorted(r.projects[0].edits!.attachments.filter((a) => !a.builtin)) === sorted(p.edits!.attachments.filter((a) => !a.builtin)) && sorted(r.projects[0].notes) === sorted(p.notes) && sorted(r.projects[0].pieces) === sorted(p.pieces));
   ok('outfit follows the new project id, missing project dropped', saved[0].items.length === 1 && saved[0].items[0].projectId === r.projects[0].id && saved[0].id !== 'o1');
   const r2 = importShareFile(sf, { fileName: 'shirt.techit' });
   ok('importing twice makes a second copy', r2.projects[0].id !== r.projects[0].id && listImported().length === 2);
@@ -162,11 +164,11 @@ async function main() {
     const pieces = j.pieces.map((pc) => (pc.role === 'back-pocket' || pc.role === 'pocket' ? { ...pc, fabric: { ...pc.fabric, id: 'leather' } } : pc));
     const leathered = pieces.some((pc) => pc.fabric.id === 'leather') ? pieces : pieces.map((pc, i) => (i === pieces.length - 1 ? { ...pc, fabric: { ...pc.fabric, id: 'leather' } } : pc));
     const c0 = productionChecks(leathered, j.edits);
-    ok('leather + denim: wash sequence asked', c0.length === 1 && !c0[0].resolved);
+    const lw0 = c0.find((c) => c.id === 'leather-wash'); ok('leather + denim: wash sequence asked', !!lw0 && !lw0.resolved);
     ok('leather + denim: tech pack says to confirm', constructionReport('jeans', leathered, j.edits).finishing.some((f) => f.startsWith('TO CONFIRM')));
     const c1 = productionChecks(leathered, { ...j.edits!, washSequence: 'prewash' });
-    ok('leather + denim: answer printed', c1[0]?.resolved === true && constructionReport('jeans', leathered, { ...j.edits!, washSequence: 'prewash' }).finishing.some((f) => f.includes('washed before the leather')));
-    ok('plain denim: no wash question', productionChecks(j.pieces, j.edits).length === 0);
+    ok('leather + denim: answer printed', c1.find((c) => c.id === 'leather-wash')?.resolved === true && constructionReport('jeans', leathered, { ...j.edits!, washSequence: 'prewash' }).finishing.some((f) => f.includes('washed before the leather')));
+    ok('plain denim: no wash question', productionChecks(j.pieces, j.edits).filter((c) => c.level === 'confirm').length === 0);
   }
   {
     // projects saved before newer edit lists existed still open with every list filled in
@@ -198,6 +200,20 @@ async function main() {
     ok('restore brings the style trims back', n === 2 && !p2.edits!.removedBuiltins!.length && p2.edits!.attachments.filter((a) => a.builtin && a.name.startsWith('Placket')).length === 2);
     ok('restored trims are in the trims report again', trimsReport(p2.pieces, p2.edits, p2.garment).some((r) => r.kind === 'hardware' && r.item === 'Button'));
     ok('restore twice adds nothing', restoreBuiltins(p2) === p2 || restoreBuiltins(p2).edits!.attachments.length === p2.edits!.attachments.length);
+  }
+  {
+    // one button of a row comes out on its own (right click), with its buttonhole, and comes back
+    const po = freshProject('polo', 'P1');
+    useStore.setState({ project: po, past: [], future: [] });
+    const btn = po.edits!.attachments.find((a) => a.name === 'Placket buttons')!;
+    useStore.getState().removeRowItem(btn.id, 0, true);
+    const p1 = useStore.getState().project;
+    const rep = trimsReport(p1.pieces, p1.edits, p1.garment);
+    ok('one button out: the report counts 1 button and 1 buttonhole', rep.filter((r) => r.kind === 'hardware' && r.item === 'Button').reduce((n, r) => n + r.qty, 0) === 1 && rep.filter((r) => r.kind === 'buttonhole').reduce((n, r) => n + r.qty, 0) === 1);
+    const plk = p1.pieces.find((q) => q.role === 'placket')!;
+    ok('one button out: the simulation sees one button', hardwareMarks(plk, p1.edits).filter((h) => h.type === 'button').reduce((n, h) => n + h.points.length, 0) === 1);
+    useStore.getState().removeRowItem(btn.id, 1, true);
+    ok('the last button out removes the row and its buttonholes', !useStore.getState().project.edits!.attachments.some((a) => a.name.startsWith('Placket button')));
   }
   console.log('== pocket with a motif ==');
   {
