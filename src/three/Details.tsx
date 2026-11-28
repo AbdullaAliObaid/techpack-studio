@@ -7,7 +7,7 @@ import { ANCHOR, DASH } from '../sim/details';
 // refreshed from the latest particle positions every frame with no allocations.
 
 const LIFT = 0.06; // cm along the cloth normal, avoids z-fighting
-const HALF_W = 0.085; // half width of a stitch, cm
+const HALF_W = 0.03; // half width of a stitch (a 0.6 mm thread), cm
 
 export type DetailUpdater = (pos: Float32Array) => void;
 

@@ -90,7 +90,7 @@ export function buildAttachmentDetails(G: Garment3D, attachments: Attachment[]):
 
   // stitching on an attachment's inside face sits on the inner side of the cloth: the dash normal is flipped
   let faceSign = 1;
-  const line = (k: number, pts: Pt[], col: string, dash = DASH, gap = 0.15) => {
+  const line = (k: number, pts: Pt[], col: string, dash = DASH, gap = 0.03) => {
     if (dashCol.length >= MAX_DASHES || pts.length < 2) return;
     let ci = palette.indexOf(col);
     if (ci < 0) { ci = palette.length; palette.push(col); }
@@ -217,7 +217,7 @@ export function buildAttachmentDetails(G: Garment3D, attachments: Attachment[]):
       } else if (a.kind === 'label') {
         // a tag: stitched across its short ends (loop / folded loop), or all round when sewn flat
         const sewn = a.label?.sewn ?? 'ends';
-        if (sewn === 'all-round') line(k, [...ring, ring[0]].map(T), col, 0.28, 0.12);
+        if (sewn === 'all-round') line(k, [...ring, ring[0]].map(T), col, 0.28, 0.03);
         else {
           let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
           for (const p of poly) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
@@ -225,7 +225,7 @@ export function buildAttachmentDetails(G: Garment3D, attachments: Attachment[]):
           const ends: Pt[][] = long
             ? [[{ x: x0 + i, y: y0 + i }, { x: x0 + i, y: y1 - i }], [{ x: x1 - i, y: y0 + i }, { x: x1 - i, y: y1 - i }]]
             : [[{ x: x0 + i, y: y0 + i }, { x: x1 - i, y: y0 + i }], [{ x: x0 + i, y: y1 - i }, { x: x1 - i, y: y1 - i }]];
-          for (const e of ends) { line(k, e.map(T), col, 0.28, 0.1); line(k, e.map((p) => T({ x: p.x + (long ? (p.x < 0 ? 0.22 : -0.22) : 0), y: p.y + (long ? 0 : (p.y < 0 ? 0.22 : -0.22)) })), col, 0.28, 0.1); }
+          for (const e of ends) { line(k, e.map(T), col, 0.28, 0.03); line(k, e.map((p) => T({ x: p.x + (long ? (p.x < 0 ? 0.22 : -0.22) : 0), y: p.y + (long ? 0 : (p.y < 0 ? 0.22 : -0.22)) })), col, 0.28, 0.03); }
         }
       } else if (a.kind === 'strap') {
         const lw = Math.max(a.w, a.h), sw = Math.min(a.w, a.h);

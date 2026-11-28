@@ -23,6 +23,8 @@ export const THREADS: ThreadType[] = ['poly-core', 'cotton', 'textured-nylon'];
 
 export type StitchLook = 'lock' | 'chain' | 'zig' | 'ovl' | 'ovl4' | 'safety' | 'cover' | 'dot' | 'tack' | 'ladder' | 'flatloop' | 'satin' | 'bind' | 'pink';
 export type StitchFace = 'outside' | 'inside';
+/** looks in the order the 3D view numbers them */
+export const LOOKS: StitchLook[] = ['lock', 'chain', 'zig', 'ovl', 'ovl4', 'safety', 'cover', 'dot', 'tack', 'ladder', 'flatloop', 'satin', 'bind', 'pink'];
 
 export interface StitchInfo {
   iso: string;

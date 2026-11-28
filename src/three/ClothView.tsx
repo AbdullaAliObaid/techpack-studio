@@ -9,6 +9,8 @@ import { riskColor } from './rings';
 import { stretchMat } from './materials';
 import { useStore } from '../store';
 import Details, { type DetailUpdater } from './Details';
+import Stitches from './detailsStitch';
+import type { StitchMsg } from '../sim/detailsStitch';
 import type { DetailsMsg } from '../sim/details';
 import Prints from './Prints';
 import FinishBrush from './FinishBrush';
@@ -81,6 +83,8 @@ function ClothView({ type, pieces, body, stretch, showBody, showGarment, skin, m
   const detailUpdater = useRef<DetailUpdater | null>(null);
   const [attachDetails, setAttachDetails] = useState<DetailsMsg | null>(null);
   const attachUpdater = useRef<DetailUpdater | null>(null);
+  const [stitches, setStitches] = useState<StitchMsg | null>(null);
+  const stitchUpdater = useRef<DetailUpdater | null>(null);
   const [hardware, setHardware] = useState<HardwareMsg | null>(null);
   const hardwareUpdater = useRef<DetailUpdater | null>(null);
   const piecesRef = useRef(pieces);
@@ -175,6 +179,7 @@ function ClothView({ type, pieces, body, stretch, showBody, showGarment, skin, m
         lastStrain.current = null;
         setDetails(null);
         setAttachDetails(null);
+        setStitches(null);
         setHardware(null);
         setTopo((old) => {
           old?.geo.dispose();
@@ -198,6 +203,8 @@ function ClothView({ type, pieces, body, stretch, showBody, showGarment, skin, m
         invalidate();
       } else if (m.type === 'details') {
         setDetails(m);
+      } else if (m.type === 'stitches') {
+        setStitches(m);
       } else if (m.type === 'hardware') {
         setHardware(m);
       } else if (m.type === 'attachDetails') {
@@ -227,7 +234,7 @@ function ClothView({ type, pieces, body, stretch, showBody, showGarment, skin, m
 
   // only edits that change the cloth (not artwork, names or prints) trigger a rebuild
   const edits = useStore((s) => s.project.edits ?? EMPTY_EDITS);
-  const simKey = JSON.stringify({ ...edits, attachments: edits.attachments.filter((a) => a.kind !== 'print' && a.kind !== 'embroidery' && a.kind !== 'hardware').map(({ layers: _l, name: _n, ...a }) => a) });
+  const simKey = JSON.stringify({ ...edits, stitches: undefined, attachments: edits.attachments.filter((a) => a.kind !== 'print' && a.kind !== 'embroidery' && a.kind !== 'hardware').map(({ layers: _l, name: _n, ...a }) => a) });
   const simEdits = useMemo(() => JSON.parse(simKey) as Edits, [simKey]);
 
   // an outfit: every visible garment in one simulation (src/sim/outfit.ts); the open project is the live copy of its
@@ -291,6 +298,15 @@ function ClothView({ type, pieces, body, stretch, showBody, showGarment, skin, m
   // stitching around pockets, patches and straps follows the attachments (debounced while dragging)
   // prints and embroidery are painted here on the main thread (Prints.tsx), so moving one does not rebuild them
   const detailKey = JSON.stringify((attachments ?? []).filter((a) => a.kind !== 'print' && a.kind !== 'embroidery'));
+  // a stitch change only makes the stitching again: the cloth keeps draping
+  const stitchEdits = useStore((s) => s.project.edits?.stitches);
+  const stitchKey = JSON.stringify(stitchEdits ?? null);
+  useEffect(() => {
+    const t = setTimeout(() => worker.postMessage({ type: 'stitches', stitches: JSON.parse(stitchKey) ?? undefined, ...(outfit ? { projectId: liveProject.id } : {}) }), 80);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stitchKey, worker, projectId]);
+
   useEffect(() => {
     const t = setTimeout(() => worker.postMessage({ type: 'attachments', attachments: JSON.parse(detailKey), ...(outfit ? { projectId: liveProject.id } : {}) }), 120);
     return () => clearTimeout(t);
@@ -335,6 +351,7 @@ function ClothView({ type, pieces, body, stretch, showBody, showGarment, skin, m
         topo.geo.computeBoundingSphere();
         detailUpdater.current?.(attr.array as Float32Array);
         attachUpdater.current?.(attr.array as Float32Array);
+        stitchUpdater.current?.(attr.array as Float32Array);
         hardwareUpdater.current?.(attr.array as Float32Array);
       }
       p.pos = undefined;
@@ -393,6 +410,7 @@ function ClothView({ type, pieces, body, stretch, showBody, showGarment, skin, m
       {showGarment && !loading && topo && <Prints geo={topo.geo} pat={topo.pat} visible={!stretch} all={allAttachments} />}
       {showGarment && !loading && topo && hardware && <Hardware data={hardware} geo={topo.geo} visible={!stretch} updater={hardwareUpdater} />}
       {showGarment && !loading && topo && attachDetails && <Details data={attachDetails} geo={topo.geo} visible={!stretch} updater={attachUpdater} />}
+      {showGarment && !loading && topo && stitches && <Stitches data={stitches} geo={topo.geo} visible={!stretch} updater={stitchUpdater} />}
       {showGarment && !loading && topo && details && <Details data={details} geo={topo.geo} visible={!stretch} updater={detailUpdater} />}
       {showGarment && !loading && topo && <Pull geo={topo.geo} worker={worker} enabled={pullMode && showBody} />}
     </group>
