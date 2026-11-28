@@ -95,7 +95,7 @@ export function easeFor(style: StyleId, fit: Fit = 'regular'): Ease {
 /** Body girths that are not typed in but estimated from the typed ones (same formulas the 3D body uses). */
 export function derivedGirths(b: Body) {
   const l = limbGirths(b);
-  return { bicep: l.bicep, wrist: l.wrist, thigh: l.thigh, knee: l.thigh * 0.64, ankle: l.ankle, head: l.head };
+  return { bicep: l.bicep, wrist: l.wrist, thigh: l.thigh, knee: l.knee, ankle: l.ankle, head: l.head };
 }
 
 type P = [number, number, boolean?, string?, string?]; // x, y, smooth, tag, key/pair
@@ -204,7 +204,9 @@ function tops(style: StyleId, b: Body, f: BodyFrame, fit: Fit): DraftPiece[] {
   const build = (xN: number) => {
     const xS0 = b.shoulder / 2 + E.shoulder / 2;
     const xS = xS0 + drop;
-    const slope0 = 0.026 * b.height;
+    // the shoulder seam follows the body's shoulder line: it falls at the shoulder slope from the side neck point
+    // (f.snpX at the high point height) to the shoulder point, so it lies on the shoulder instead of tenting
+    const slope0 = Math.max(1, (xS0 - f.snpX) * Math.tan(f.slope));
     const slope = drop ? slope0 * 0.8 * (xS - xN) / (xS0 - xN) : slope0;
     const midY = (slope + uaY) / 2 + 1;
     const fND = woven || fam === 'tee' ? xN + 1.5 : xN; // front neck depth (collared knits sit closer to the neck)

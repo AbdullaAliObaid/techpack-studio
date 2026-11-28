@@ -300,10 +300,14 @@ export class BodyField {
     return over > 0 ? Math.hypot(Math.max(radial, 0), over) : radial;
   }
 
+  /** leave the arms and hands out of eval (a tape round the chest goes under the arms) */
+  noArms = false;
+
   /** Signed distance (negative inside). */
   eval(x: number, y: number, z: number, band = 6): number {
     let main = 1e9, hand = 1e9, legA = 1e9, legB = 1e9, ear = 1e9, arm = 1e9;
     for (const p of this.parts) {
+      if (this.noArms && (p.group === 4 || p.group === 1)) continue;
       const bb = p.box;
       if (x < bb[0] - band || x > bb[3] + band || y < bb[1] - band || y > bb[4] + band || z < bb[2] - band || z > bb[5] + band) continue;
       const d = this.partDist(p, x, y, z);
@@ -422,6 +426,12 @@ export class BodyField {
     return this.tapeAround(c, e1, e2, this.f.armAt(s) * 1.8);
   }
 
+  /** Tape round the torso at height h, under the arms (they are left out, as when a tailor lifts them). */
+  torsoGirth(h: number): number {
+    this.noArms = true;
+    try { return this.girthAt(h); } finally { this.noArms = false; }
+  }
+
   /** Tape reading around the body at height h (convex hull of the surface section), from a centre point. */
   girthAt(h: number, cx = 0, cz = 0, maxR = 30): number {
     const pts: [number, number][] = [];
@@ -494,7 +504,7 @@ export function calibratedField(body: Body): BodyField {
   let field = new BodyField(body, cal);
   for (let it = 0; it < 4; it++) {
     cal = {
-      torso: cal.torso.map(([h, s], i) => [h, s * (M.torso[i][1] / field.girthAt(h))]),
+      torso: cal.torso.map(([h, s], i) => [h, s * (M.torso[i][1] / field.torsoGirth(h))]),
       neck: cal.neck * (body.neck / field.girthAt(f.neckMeasureH, 0, f.neckRing(f.neckMeasureH).cz ?? 0, 12)),
       head: (cal.head ?? 1) * (M.head / field.girthAt(f.headBandH, 0, f.headCz, 16)),
       leg: cal.leg!.map(([h, s], i) => [h, s * (M.leg[i][1] / field.legGirth(h, 1))]),

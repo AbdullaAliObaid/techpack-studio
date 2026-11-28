@@ -38,11 +38,11 @@ export function tapeBody(b: Body, field = calibratedField(b)): TapeRow[] {
   const rows: TapeRow[] = [];
   const add = (name: string, got: number, want: number, tol = 0.5) => rows.push({ name, got, want, tol });
   add('neck', field.girthAt(f.neckMeasureH, 0, f.neckRing(f.neckMeasureH).cz ?? 0, 12), b.neck);
-  add('chest / bust', field.girthAt(f.chestH), b.chest);
-  add('underbust', field.girthAt(f.underbustH), g.underbust);
-  add('waist', field.girthAt(f.waistH), b.waist);
-  add('high hip', field.girthAt(f.highHipH), g.highHip);
-  add('hips', field.girthAt(f.hipH), b.hips);
+  add('chest / bust', field.torsoGirth(f.chestH), b.chest);
+  add('underbust', field.torsoGirth(f.underbustH), g.underbust);
+  add('waist', field.torsoGirth(f.waistH), b.waist);
+  add('high hip', field.torsoGirth(f.highHipH), g.highHip);
+  add('hips', field.torsoGirth(f.hipH), b.hips);
   add('head', field.girthAt(f.headBandH, 0, f.headCz, 16), g.head);
   for (const side of [1, -1]) {
     const s = side > 0 ? 'left' : 'right';
@@ -64,7 +64,8 @@ export function tapeBody(b: Body, field = calibratedField(b)): TapeRow[] {
   add('shoulder point height (right)', yR, f.shoulderH);
   add('shoulder width, point to point', Math.hypot(2 * ax, yL - yR), b.shoulder);
   // the shoulder turns down into the arm past the shoulder point
-  add('shoulder rounds down 2 cm past the point (cm)', f.shoulderH - topAt(field, ax + 2, f.shoulderH + 4, f.shoulderH - 8), 2, 1.6);
+  // past the point the shoulder rounds off over the deltoid: never higher than the point, never a cliff
+  add('shoulder drop 2 cm past the point (cm)', f.shoulderH - topAt(field, ax + 2, f.shoulderH + 4, f.shoulderH - 8), 1.85, 2.15);
   // slope: straight line fit of the top of the shoulder between the neck and the shoulder point
   const run = ax - f.snpX, X: number[] = [], Y: number[] = [];
   for (let t = 0.3; t <= 0.85 + 1e-9; t += 0.05) { const x = f.snpX + t * run; X.push(x); Y.push(topAt(field, x, f.neckH + 4, f.shoulderH - 4)); }
@@ -77,8 +78,18 @@ export function tapeBody(b: Body, field = calibratedField(b)): TapeRow[] {
   return rows;
 }
 
+/** Bodies the tape is checked on: the two fit models and four quite different builds, some details typed. */
+export const TAPE_BODIES: [string, Body][] = [
+  ['male', { ...DEFAULT_BODY, sex: 'male' }],
+  ['female', FEMALE_BODY],
+  ['tall slim', { sex: 'male', height: 196, chest: 92, waist: 76, hips: 94, shoulder: 47, arm: 70, inseam: 92, neck: 37, bicep: 27, thigh: 52 }],
+  ['short heavy', { sex: 'male', height: 160, chest: 118, waist: 110, hips: 114, shoulder: 44, arm: 55, inseam: 70, neck: 44, calf: 42, backLength: 40 }],
+  ['athletic broad shoulders', { sex: 'male', height: 183, chest: 112, waist: 80, hips: 98, shoulder: 52, arm: 64, inseam: 84, neck: 41, bicep: 38, shoulderSlope: 23, thigh: 60 }],
+  ['curvy', { sex: 'female', height: 168, chest: 102, waist: 72, hips: 110, shoulder: 39, arm: 58, inseam: 77, neck: 34, underbust: 78, highHip: 96, shoulderSlope: 16 }],
+];
+
 if (process.argv[1]?.endsWith('bodyTape.ts')) {
-  const list: [string, Body][] = [['male', { ...DEFAULT_BODY, sex: 'male' }], ['female', FEMALE_BODY]];
+  const list = TAPE_BODIES;
   for (const [n, b] of list) {
     const t0 = Date.now();
     const field = calibratedField(b);

@@ -52,9 +52,10 @@ export function limbGirths(b: Body) {
 }
 
 export const DEFAULT_BODY: Body = { height: 175, chest: 100, waist: 84, hips: 100, shoulder: 46, arm: 62, inseam: 80, neck: 39 };
-export const MALE_BODY: Body = { ...DEFAULT_BODY, sex: 'male' };
+/** Preset fit models: shoulder, arm, inseam and neck are the estimates from height, chest, waist and hips (marked so). */
+export const MALE_BODY: Body = { ...DEFAULT_BODY, sex: 'male', est: ['shoulder', 'arm', 'inseam', 'neck'] };
 /** Preset female fit model (chest = bust). */
-export const FEMALE_BODY: Body = { sex: 'female', height: 165, chest: 90, waist: 70, hips: 98, shoulder: 39, arm: 57, inseam: 76, neck: 33 };
+export const FEMALE_BODY: Body = { sex: 'female', height: 165, chest: 90, waist: 70, hips: 98, shoulder: 39, arm: 57, inseam: 76, neck: 33, est: ['shoulder', 'arm', 'inseam', 'neck'] };
 
 export interface BodyFieldInfo { key: keyof Body; label: string; min: number; max: number; advanced?: boolean; deg?: boolean; sex?: 'female' }
 export const BODY_FIELDS: BodyFieldInfo[] = [
@@ -389,9 +390,10 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
     { k: chestH, v: [chest.a, chest.b] },
     ...(fem ? [{ k: chestH + 0.55 * (armpitH - chestH), v: [upperChest.a, upperChest.b] }] : []),
     { k: armpitH, v: [Math.max(upA, fem ? 0 : chest.a), (fem ? upperChest.b : chest.b) * 0.97] },
-    { k: shoulderH - 4.5, v: [Math.max(upA, ax - 4.4), topB / 0.72 * 0.9] },
-    { k: shoulderH - 2, v: [ax - 2.1, topB / 0.72 * 0.82] },
-    { k: shoulderH, v: [ax - 1.3, topB] },
+    { k: shoulderH - 4.5, v: [Math.max(upA, ax - 3.6), topB / 0.72 * 0.9] },
+    { k: shoulderH - 2, v: [Math.max(upA, ax - 1.1), topB / 0.72 * 0.82] },
+    // the shoulder line ends at the shoulder point itself
+    { k: shoulderH, v: [ax - 0.4, topB] },
     trapAt(0.25), trapAt(0.5), trapAt(0.75),
     { k: neckH, v: [snpX, neck0.b * 1.02] },
     // behind the neck the trapezius carries on up into the nape
@@ -560,15 +562,28 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
   const bicep = lg.bicep / TAU;
   const R0 = bicep * (fem ? 1.14 : 1.2);
   // the head of the upper arm bone sits under the shoulder point; the deltoid rounds over it
-  const joint = { x: acromion.x - 0.6 * R0, y: shoulderH - 0.9 * R0 };
+
   // relaxed A-pose: open the arms just enough that they clear the torso at the chest line (like a fitting stance)
+  // (the torso's widest point at the chest line, muscles included, against the inside of the arm with its biceps)
+  const shChest = torsoShape(chestH);
+  let sideM = 1;
+  for (let i = -6; i <= 6; i++) { const th = i * 0.1; sideM = Math.max(sideM, shChest(th), shChest(Math.PI + th)); }
+  const chestSide = chest.a * sideM * 1.02;
+  // a heavy chest pushes the shoulder joint (and the deltoid over it) out past the shoulder point, and down so the
+  // shoulder still rounds off past the shoulder point
+  const jx0 = acromion.x - 0.6 * R0, jx = Math.max(jx0, chestSide - 0.1 * R0);
+  // its height: the round of the deltoid (about R0 plus the muscle) passes just under the shoulder point
+  const Rd = R0 * (fem ? 1.06 : 1.1), ox = Math.min(Rd * 0.95, Math.abs(acromion.x - jx));
+  const joint = { x: jx, y: shoulderH - 0.35 - Math.sqrt(Rd * Rd - ox * ox) };
   let armAngle = (20 * Math.PI) / 180;
-  for (let deg = 20; deg <= 40; deg++) {
+  for (let deg = 20; deg <= 50; deg++) {
     armAngle = (deg * Math.PI) / 180;
     const sc = (joint.y - chestH) / Math.cos(armAngle);
-    const inner = joint.x + sc * Math.sin(armAngle) - bicep * 1.15;
-    if (inner >= chest.a * 1.06 + 2.5) break;
+    const inner = joint.x + sc * Math.sin(armAngle) - bicep * 1.2;
+    if (inner >= chestSide + 2) break;
   }
+  // a wide-open arm tips its shoulder end over, which lowers the deltoid's top: lift the joint to match
+  joint.y += 0.2 * Math.max(0, (armAngle * 180) / Math.PI - 45);
   const u = { x: Math.sin(armAngle), y: -Math.cos(armAngle) }; // down the arm
   const d = { x: acromion.x - joint.x, y: acromion.y - joint.y };
   const du = d.x * u.x + d.y * u.y;
