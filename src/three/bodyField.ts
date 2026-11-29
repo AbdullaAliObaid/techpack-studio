@@ -142,7 +142,7 @@ export class BodyField {
       const [a, b, cz] = HEAD(t);
       return { a: a * Hh * hs, b: b * Hh * hs, shape: headShape(t), C: 0, cz: cz * Hh };
     });
-    P.push({ kind: 'tube', y0: 0, rows: hd, group: 0, box: [-0.45 * Hh, hy - 1, hz - 0.6 * Hh, 0.45 * Hh, hy + Hh + 1, hz + 0.65 * Hh], map: (x, y, z, o) => { o[0] = x; o[1] = y - hy; o[2] = z - hz; } } as Tube);
+    P.push({ kind: 'tube', head: true, y0: 0, rows: hd, group: 0, box: [-0.45 * Hh, hy - 1, hz - 0.6 * Hh, 0.45 * Hh, hy + Hh + 1, hz + 0.65 * Hh], map: (x, y, z, o) => { o[0] = x; o[1] = y - hy; o[2] = z - hz; } } as Tube);
     (P[P.length - 1] as Tube & { dy?: number }).dy = Hh / 60;
     for (const side of [1, -1]) {
       const ex = side * 0.325 * Hh * hs;
@@ -302,12 +302,15 @@ export class BodyField {
 
   /** leave the arms and hands out of eval (a tape round the chest goes under the arms) */
   noArms = false;
+  /** leave the head out of eval (a tape round the neck goes under the jaw) */
+  noHead = false;
 
   /** Signed distance (negative inside). */
   eval(x: number, y: number, z: number, band = 6): number {
     let main = 1e9, hand = 1e9, legA = 1e9, legB = 1e9, ear = 1e9, arm = 1e9;
     for (const p of this.parts) {
       if (this.noArms && (p.group === 4 || p.group === 1)) continue;
+      if (this.noHead && ((p as Tube & { head?: boolean }).head || p.group === 3)) continue;
       const bb = p.box;
       if (x < bb[0] - band || x > bb[3] + band || y < bb[1] - band || y > bb[4] + band || z < bb[2] - band || z > bb[5] + band) continue;
       const d = this.partDist(p, x, y, z);
@@ -432,6 +435,12 @@ export class BodyField {
     try { return this.girthAt(h); } finally { this.noArms = false; }
   }
 
+  /** Tape round the neck at height h, under the jaw (the head is left out). */
+  neckGirth(h: number): number {
+    this.noHead = true;
+    try { return this.girthAt(h, 0, this.f.neckRing(h).cz ?? 0, 12); } finally { this.noHead = false; }
+  }
+
   /** Tape reading around the body at height h (convex hull of the surface section), from a centre point. */
   girthAt(h: number, cx = 0, cz = 0, maxR = 30): number {
     const pts: [number, number][] = [];
@@ -505,7 +514,7 @@ export function calibratedField(body: Body): BodyField {
   for (let it = 0; it < 4; it++) {
     cal = {
       torso: cal.torso.map(([h, s], i) => [h, s * (M.torso[i][1] / field.torsoGirth(h))]),
-      neck: cal.neck * (body.neck / field.girthAt(f.neckMeasureH, 0, f.neckRing(f.neckMeasureH).cz ?? 0, 12)),
+      neck: cal.neck * (body.neck / field.neckGirth(f.neckMeasureH)),
       head: (cal.head ?? 1) * (M.head / field.girthAt(f.headBandH, 0, f.headCz, 16)),
       leg: cal.leg!.map(([h, s], i) => [h, s * (M.leg[i][1] / field.legGirth(h, 1))]),
       arm: cal.arm!.map(([v, s], i) => [v, s * (M.arm[i][1] / field.armGirth(v, 1))]),

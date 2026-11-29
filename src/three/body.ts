@@ -331,7 +331,7 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
 
   // ---------------- landmarks ----------------
   // shoulder point (acromion) and the shoulder line: it falls at the shoulder slope from the side of the neck
-  const shoulderH = 0.815 * H;
+  const shoulderH = 0.81 * H;
   const acromion = { x: b.shoulder / 2, y: shoulderH };
   const neckBaseC = b.neck * 1.18;
   const neck0 = ellipseFromCirc(neckBaseC, 0.9);
@@ -352,7 +352,8 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
   const hipJointH = crotchH + 0.05 * H;
   const kneeH = Math.min(0.285 * H, crotchH - 15);
   const ankleH = 0.045 * H;
-  const headY = Math.max(0.858 * H, neckH + 0.023 * H);
+  // the head keeps its size and place (hats are drafted to it); the neck shows between the shoulder line and the chin
+  const headY = Math.max(0.858 * H, neckH + 0.012 * H);
   const headH = H - headY;
 
   // ---------------- torso ----------------
@@ -393,7 +394,7 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
     { k: shoulderH - 4.5, v: [Math.max(upA, ax - 3.6), topB / 0.72 * 0.9] },
     { k: shoulderH - 2, v: [Math.max(upA, ax - 1.1), topB / 0.72 * 0.82] },
     // the shoulder line ends at the shoulder point itself
-    { k: shoulderH, v: [ax - (fem ? 1.1 : 0.4), topB] },
+    { k: shoulderH, v: [ax - (fem ? 1.1 : 0.4 + 0.35 * Math.max(0, lg.bicep / TAU * 1.2 - 5.5)), topB] },
     trapAt(0.25), trapAt(0.5), trapAt(0.75),
     { k: neckH, v: [snpX, neck0.b * 1.02] },
     // behind the neck the trapezius carries on up into the nape
@@ -574,7 +575,7 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
   const jx0 = acromion.x - 0.6 * R0, jx = Math.max(jx0, chestSide - 0.1 * R0);
   // its height: the round of the deltoid (about R0 plus the muscle) passes just under the shoulder point
   const Rd = R0 * (fem ? 1.08 : 1.1), ox = Math.min(Rd * 0.95, Math.abs(acromion.x - jx));
-  const joint = { x: jx, y: shoulderH - (fem ? -0.9 : 0.35) - Math.sqrt(Rd * Rd - ox * ox) };
+  const joint = { x: jx, y: shoulderH - (fem ? -0.9 : 0.35) - Math.sqrt(Rd * Rd - ox * ox) + 0.08 * (jx - jx0) };
   let armAngle = (20 * Math.PI) / 180;
   for (let deg = 20; deg <= 50; deg++) {
     armAngle = (deg * Math.PI) / 180;
@@ -637,7 +638,7 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
   const legX = hip.a * 0.46;
   const legRing = (h: number, side: number): BRing => {
     const r = legAt(h);
-    const sh = legShape(h, side), lim = legX - 0.3;
+    const sh = legShape(h, side), lim = legX - 1.1; // a slit between the thighs that trouser legs can pass through
     const shape: Shape = (th) => {
       const m = sh(th), c = -side * Math.cos(th); // c > 0 towards the other leg
       if (c <= 0.05) return m;
@@ -655,7 +656,7 @@ function frameAt(b: Body, waistAt?: number): BodyFrame {
   };
   // neck: the tape reading at neckMeasureH (half way up the neck, under the larynx) equals the neck measurement
   const neckTop = neckH + 0.06 * H;
-  const neckMeasureH = neckH + Math.max(1.2, 0.5 * (headY - neckH));
+  const neckMeasureH = neckH + 0.022 * H; // (taped under the jaw: the head is left out of the tape)
   const neckRing = (h: number): BRing => {
     const t = Math.max(0, (h - neckH) / (neckTop - neckH));
     // the base flares into the shoulders below the tape line

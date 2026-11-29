@@ -41,8 +41,12 @@ export function estimateDetail(b: Body) {
     highHip: b.waist + 0.6 * (b.hips - b.waist),
     /** degrees the shoulder line falls from the side of the neck to the shoulder point */
     shoulderSlope: fem ? 18 : 20,
-    /** nape (the bone at the base of the neck) to the natural waist, down the spine */
-    backLength: (fem ? 0.243 : 0.252) * b.height,
+    /**
+     * nape (the bone at the base of the neck) to the natural waist, down the spine. Set so the estimated waist sits where
+     * the drafts and the cloth simulation are tuned (0.62 x height for a man, 0.63 for a woman); typical tape readings
+     * are 1 to 3 cm longer (ISO 8559 tables: about 0.25 x height), a typed value moves the waist down to match.
+     */
+    backLength: (fem ? 0.226 : 0.237) * b.height,
   };
 }
 export type DetailKey = keyof ReturnType<typeof estimateDetail>;

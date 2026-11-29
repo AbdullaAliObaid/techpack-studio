@@ -1,127 +1,127 @@
 {
  "basic-tee": {
-  "n": 169,
-  "sew": 1165108604,
-  "pos": 199974846,
-  "particles": 2237,
-  "constraints": 12391
+  "n": 171,
+  "sew": 4253517260,
+  "pos": 1113482418,
+  "particles": 2205,
+  "constraints": 12195
  },
  "boxy-tee": {
-  "n": 180,
-  "sew": 4263630348,
-  "pos": 1425484102,
-  "particles": 2527,
-  "constraints": 14100
+  "n": 172,
+  "sew": 3864886300,
+  "pos": 3682925090,
+  "particles": 2471,
+  "constraints": 13768
  },
  "polo": {
   "n": 208,
-  "sew": 3910371007,
-  "pos": 972482370,
-  "particles": 2454,
-  "constraints": 13561
+  "sew": 3807589736,
+  "pos": 3986659102,
+  "particles": 2413,
+  "constraints": 13309
  },
  "collared-tee": {
-  "n": 167,
-  "sew": 1803931035,
-  "pos": 326474789,
-  "particles": 2297,
-  "constraints": 12722
+  "n": 169,
+  "sew": 4048080541,
+  "pos": 3486035057,
+  "particles": 2265,
+  "constraints": 12526
  },
  "button-up": {
-  "n": 233,
-  "sew": 3011486382,
-  "pos": 747341357,
-  "particles": 3077,
-  "constraints": 17132
+  "n": 231,
+  "sew": 4280332478,
+  "pos": 1956605951,
+  "particles": 3053,
+  "constraints": 16989
  },
  "jacket": {
-  "n": 201,
-  "sew": 3442494208,
-  "pos": 4173712136,
-  "particles": 3062,
-  "constraints": 17286
+  "n": 203,
+  "sew": 4283416075,
+  "pos": 1281330711,
+  "particles": 3020,
+  "constraints": 17018
  },
  "sweatpants": {
-  "n": 300,
-  "sew": 2177281838,
-  "pos": 1555608063,
-  "particles": 2806,
-  "constraints": 15282
+  "n": 302,
+  "sew": 1132377919,
+  "pos": 2102906103,
+  "particles": 2854,
+  "constraints": 15554
  },
  "jeans": {
-  "n": 260,
-  "sew": 1349619081,
-  "pos": 3694830630,
-  "particles": 2662,
-  "constraints": 14414
+  "n": 263,
+  "sew": 1831281669,
+  "pos": 3739287101,
+  "particles": 2716,
+  "constraints": 14735
  },
  "straight-jeans": {
-  "n": 258,
-  "sew": 1731363016,
-  "pos": 10755792,
-  "particles": 2842,
-  "constraints": 15474
+  "n": 261,
+  "sew": 2724158857,
+  "pos": 2587385863,
+  "particles": 2880,
+  "constraints": 15687
  },
  "bootcut-jeans": {
-  "n": 260,
-  "sew": 2444347799,
-  "pos": 1942502087,
-  "particles": 2768,
-  "constraints": 15020
+  "n": 263,
+  "sew": 3831022220,
+  "pos": 330326827,
+  "particles": 2812,
+  "constraints": 15275
  },
  "flared-jeans": {
-  "n": 260,
-  "sew": 3154107485,
-  "pos": 1949896988,
-  "particles": 2722,
-  "constraints": 14744
+  "n": 263,
+  "sew": 243875386,
+  "pos": 582681585,
+  "particles": 2768,
+  "constraints": 15005
  },
  "baggy-jeans": {
-  "n": 263,
-  "sew": 373380501,
-  "pos": 1248012874,
-  "particles": 3368,
-  "constraints": 18587
+  "n": 267,
+  "sew": 1802280391,
+  "pos": 2498913864,
+  "particles": 3424,
+  "constraints": 18909
  },
  "shorts": {
-  "n": 154,
-  "sew": 2737161740,
-  "pos": 682913226,
-  "particles": 1362,
-  "constraints": 7102
+  "n": 157,
+  "sew": 4126518399,
+  "pos": 4108668791,
+  "particles": 1408,
+  "constraints": 7363
  },
  "bucket-hat": {
   "n": 107,
   "sew": 1584498788,
-  "pos": 1352474239,
+  "pos": 307523725,
   "particles": 376,
   "constraints": 1619
  },
  "cap": {
   "n": 84,
   "sew": 2425163103,
-  "pos": 3334062441,
+  "pos": 301753517,
   "particles": 282,
   "constraints": 1526
  },
  "five-panel": {
   "n": 75,
   "sew": 1701450167,
-  "pos": 514373036,
+  "pos": 1802432530,
   "particles": 246,
   "constraints": 1318
  },
  "beanie": {
   "n": 72,
   "sew": 301270881,
-  "pos": 1303082150,
+  "pos": 1711687121,
   "particles": 373,
   "constraints": 1818
  },
  "visor": {
   "n": 25,
   "sew": 2005230305,
-  "pos": 82606994,
+  "pos": 2153862869,
   "particles": 134,
   "constraints": 852
  }

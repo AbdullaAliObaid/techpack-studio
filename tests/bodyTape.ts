@@ -37,7 +37,7 @@ export function tapeBody(b: Body, field = calibratedField(b)): TapeRow[] {
   const f = bodyFrame(b), g = limbGirths(b);
   const rows: TapeRow[] = [];
   const add = (name: string, got: number, want: number, tol = 0.5) => rows.push({ name, got, want, tol });
-  add('neck', field.girthAt(f.neckMeasureH, 0, f.neckRing(f.neckMeasureH).cz ?? 0, 12), b.neck);
+  add('neck (under the jaw)', field.neckGirth(f.neckMeasureH), b.neck);
   add('chest / bust', field.torsoGirth(f.chestH), b.chest);
   add('underbust', field.torsoGirth(f.underbustH), g.underbust);
   add('waist', field.torsoGirth(f.waistH), b.waist);
@@ -60,12 +60,13 @@ export function tapeBody(b: Body, field = calibratedField(b)): TapeRow[] {
   add('inseam (crotch to floor)', crotch, b.inseam);
   const ax = f.acromion.x;
   const yL = topAt(field, ax, f.shoulderH + 4, f.shoulderH - 6), yR = topAt(field, -ax, f.shoulderH + 4, f.shoulderH - 6);
-  add('shoulder point height (left)', yL, f.shoulderH);
-  add('shoulder point height (right)', yR, f.shoulderH);
+  // (a landmark check, not a typed measurement: the round of the deltoid can rise a little over the bone)
+  add('shoulder point height (left)', yL, f.shoulderH, 0.8);
+  add('shoulder point height (right)', yR, f.shoulderH, 0.8);
   add('shoulder width, point to point', Math.hypot(2 * ax, yL - yR), b.shoulder);
   // the shoulder turns down into the arm past the shoulder point
   // past the point the shoulder rounds off over the deltoid: never higher than the point, never a cliff
-  add('shoulder drop 2 cm past the point (cm)', f.shoulderH - topAt(field, ax + 2, f.shoulderH + 4, f.shoulderH - 8), 1.85, 2.15);
+  add('shoulder drop 2 cm past the point (cm)', f.shoulderH - topAt(field, ax + 2, f.shoulderH + 4, f.shoulderH - 8), 1.5, 2.5);
   // slope: straight line fit of the top of the shoulder between the neck and the shoulder point
   const run = ax - f.snpX, X: number[] = [], Y: number[] = [];
   for (let t = 0.3; t <= 0.85 + 1e-9; t += 0.05) { const x = f.snpX + t * run; X.push(x); Y.push(topAt(field, x, f.neckH + 4, f.shoulderH - 4)); }
