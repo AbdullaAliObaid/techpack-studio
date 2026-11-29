@@ -1,7 +1,7 @@
 // The right panel. Each workspace shows only its own job here; the chart and the 3D view stay where they are.
 import { useEffect, useMemo } from 'react';
 import { useStore, usePick } from '../store';
-import { productionChecks } from '../lib/specs';
+import { CheckList, useChecks } from './ProductionChecks';
 import { pointsOfInterest, POI_KIND_LABEL } from '../lib/poi';
 import type { WashSequence } from '../data/edits';
 import { CATALOG, migrateGarment } from '../data/catalog';
@@ -94,25 +94,14 @@ function OutfitPanel() {
   );
 }
 
-/** Questions the factory needs answered, eg the wash sequence when cotton or denim meets genuine leather. */
+/** Questions the factory needs answered. The full page is in the Tech pack workspace; this keeps them next to the garment. */
 function ProductionChecks() {
-  const { project, setWashSequence } = usePick('project', 'setWashSequence');
-  const checks = productionChecks(project.pieces, project.edits);
+  const { checks, open } = useChecks();
   if (!checks.length) return null;
-  const open = checks.filter((c) => !c.resolved).length;
   return (
     <Disclosure id="review-checks" title="Production checks" icon="info" count={open || undefined} openFirst>
-      {checks.map((c) => (
-        <div key={c.id} className={`prod-check ${c.resolved ? 'done' : ''}`}>
-          <b>{c.title}</b>
-          <p className="group-note">{c.text}</p>
-          {c.id === 'leather-wash' && (
-            <Seg label="Wash sequence" value={project.edits?.washSequence ?? ''} onChange={(v) => setWashSequence(v as WashSequence)}
-              options={[{ id: 'prewash', label: 'Panels washed first' }, { id: 'garment', label: 'Washed with leather' }, { id: 'none', label: 'No wash' }]} />
-          )}
-          {c.answer && <p className="group-note">{c.answer} This prints in the tech pack.</p>}
-        </div>
-      ))}
+      <CheckList checks={checks} />
+      <button className="btn small" onClick={() => useStore.getState().setWorkspace('techpack')}>Open the Tech pack page</button>
     </Disclosure>
   );
 }

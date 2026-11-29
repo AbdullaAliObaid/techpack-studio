@@ -288,6 +288,7 @@ function fixEdits(v: unknown, c: Ctx): Edits {
   const e: Obj = { ...EMPTY_EDITS, ...fix(raw, {
     collar: oE(['down', 'up']), washSequence: oE(['prewash', 'garment', 'none']), closure: oE(['buttoned', 'open']), builtin: oN, removedBuiltins: oSs, techpackSkip: oSs,
   }) };
+  if (isObj(raw.checkChoices)) e.checkChoices = Object.fromEntries(Object.entries(raw.checkChoices).filter(([, x]) => typeof x === 'string')); else delete e.checkChoices;
   e.attachments = (Array.isArray(raw.attachments) ? raw.attachments : []).flatMap((a) => { const r = fixAttachment(a, c); return r ? [r] : []; });
   e.customSeams = (Array.isArray(raw.customSeams) ? raw.customSeams : []).flatMap((s): CustomSeam[] => {
     const a = isObj(s) ? edgeOk(s.a, c.pieces) : null, b = isObj(s) ? edgeOk(s.b, c.pieces) : null;
