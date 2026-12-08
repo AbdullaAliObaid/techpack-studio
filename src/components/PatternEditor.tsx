@@ -35,7 +35,7 @@ import { attsOnEntry, computeGeo, layoutChart, type Geo } from './chartLayout';
 import { hitList, type Cand } from './chartHit';
 import { editPoints, nearestOnPolygon, outlineEditable, outlineMirrored } from '../data/attachOutline';
 import { createPortal } from 'react-dom';
-import { allPointsOf, movesFromWorld, placeItems, pointsInRect, snapTargets, withLinked, itemId, type Placed } from './multi';
+import { allPointsOf, piecesInRect, movesFromWorld, placeItems, pointsInRect, snapTargets, withLinked, itemId, type Placed } from './multi';
 import { GuideLayer, MarqueeLayer, SelectionChip, overlay } from './MultiOverlay';
 import NotesLayer, { NotesBar, useNoteTool } from './NotesLayer';
 import { angleSnap, boxOf, snapMove, type Target } from './snap';
@@ -48,6 +48,7 @@ type Drag =
   | { mode: 'attpt'; id: string; index: number; key: string; start: Pt; committed: boolean }
   | { mode: 'point'; pieceId: string; pointId: string; key: string; start: Pt; committed: boolean; inMulti?: boolean; g?: GroupDrag; last?: { cx: number; cy: number; alt: boolean; shift: boolean } }
   | { mode: 'marquee'; start: Pt; how: 'replace' | 'add' | 'toggle'; base: MultiItem[]; moved: boolean; sig: string }
+  | { mode: 'pmarquee'; start: Pt; how: 'replace' | 'add' | 'toggle'; base: string[]; moved: boolean; sig: string }
   | { mode: 'piece'; pieceId: string; start: Pt; startOffset: Pt; committed: boolean }
   | { mode: 'attach'; id: string; key: string; grab: Pt; start: Pt; committed: boolean }
   | { mode: 'resize'; id: string; key: string; c: Pt; rot: number; d0: number; att0: Attachment; committed: boolean }
@@ -87,7 +88,7 @@ export default function PatternEditor() {
   const lastTap = useRef<{ t: number; key: string }>({ t: 0, key: '' });
 
   const showConstruction = useStore((st) => st.showConstruction);
-  const { project, tool, symmetry, showMeasure, showStitch, selPiece, selPoint, selInstance, units, fitToken, selAttachment, selPleat, hoverSeam, seamDraft, penDraft, penSnap, showBothSides, pieceFlow, blockDraft, measureTool } = usePick('project', 'tool', 'symmetry', 'showMeasure', 'showStitch', 'selPiece', 'selPoint', 'selInstance', 'units', 'fitToken', 'selAttachment', 'selPleat', 'hoverSeam', 'seamDraft', 'penDraft', 'penSnap', 'showBothSides', 'pieceFlow', 'blockDraft', 'measureTool');
+  const { project, tool, symmetry, showMeasure, showStitch, selPiece, selPieces, selPoint, selInstance, units, fitToken, selAttachment, selPleat, hoverSeam, seamDraft, penDraft, penSnap, showBothSides, pieceFlow, blockDraft, measureTool } = usePick('project', 'tool', 'symmetry', 'showMeasure', 'showStitch', 'selPiece', 'selPieces', 'selPoint', 'selInstance', 'units', 'fitToken', 'selAttachment', 'selPleat', 'hoverSeam', 'seamDraft', 'penDraft', 'penSnap', 'showBothSides', 'pieceFlow', 'blockDraft', 'measureTool');
   const pieces = project.pieces;
   const edits = project.edits;
   const [penHover, setPenHover] = useState<Pt | null>(null);
@@ -460,6 +461,24 @@ export default function PatternEditor() {
     /** remember which copy the user is working on */
     const pick = (en?: Entry) => st.set({ selInstance: en?.both ? en.inst : null });
 
+    // ---- Fabric workspace: pieces are picked whole (click, Shift adds, Cmd/Ctrl toggles, drag a box across empty space)
+    if (st.workspace === 'fabric' && st.tool === 'select' && !st.pieceFlow && (!kind || ['piece', 'edge', 'point'].includes(kind))) {
+      const how = howOf();
+      const cur = st.selPieces.length > 1 ? st.selPieces : st.selPiece ? [st.selPiece] : [];
+      if (pieceId && ent) {
+        const has = cur.includes(pieceId);
+        if (how === 'replace') { st.select(pieceId, null); }
+        else if (how === 'add') st.setSelPieces(has ? cur : [...cur, pieceId]);
+        else st.setSelPieces(has ? cur.filter((i) => i !== pieceId) : [...cur, pieceId]);
+        pick(ent);
+        drag.current = null;
+        return;
+      }
+      drag.current = { mode: 'pmarquee', start: w, how, base: how === 'replace' ? [] : cur, moved: false, sig: '' };
+      overlay.set({ marquee: { x0: w.x, y0: w.y, x1: w.x, y1: w.y } });
+      return;
+    }
+
     // ---- new piece, sewing it into an edge: click the edge of the garment it joins
     if (st.pieceFlow?.picking) {
       const en = ent ?? entryAt(w);
@@ -761,6 +780,21 @@ export default function PatternEditor() {
       }
       return;
     }
+    if (d.mode === 'pmarquee') {
+      const mw = toWorld(e.clientX, e.clientY);
+      if (!d.moved && Math.hypot(mw.x - d.start.x, mw.y - d.start.y) * viewRef.current.k < 3) return;
+      d.moved = true;
+      const r = { x0: Math.min(d.start.x, mw.x), y0: Math.min(d.start.y, mw.y), x1: Math.max(d.start.x, mw.x), y1: Math.max(d.start.y, mw.y) };
+      overlay.set({ marquee: { x0: d.start.x, y0: d.start.y, x1: mw.x, y1: mw.y } });
+      // a piece is in the box when the box touches its outline's bounding box
+      const hits = piecesInRect(entriesRef.current, r);
+      const next = d.how === 'replace' ? hits : d.how === 'add' ? [...d.base, ...hits.filter((i) => !d.base.includes(i))] : [...d.base.filter((i) => !hits.includes(i)), ...hits.filter((i) => !d.base.includes(i))];
+      const sig = next.join(',');
+      if (sig === d.sig) return;
+      d.sig = sig;
+      st.setSelPieces(next);
+      return;
+    }
     if (d.mode === 'marquee') {
       const mw = toWorld(e.clientX, e.clientY);
       if (!d.moved && Math.hypot(mw.x - d.start.x, mw.y - d.start.y) * viewRef.current.k < 3) return;
@@ -889,6 +923,7 @@ export default function PatternEditor() {
       const dd = drag.current;
       const stU = useStore.getState();
       if (dd?.mode === 'block' && e.type === 'pointerup') commitBlockDraft();
+      if (dd?.mode === 'pmarquee' && !dd.moved && dd.how === 'replace' && e.type === 'pointerup') { stU.select(null, null); stU.set({ selAttachment: null, selPleat: null }); }
       if (dd?.mode === 'marquee' && !dd.moved && dd.how === 'replace' && e.type === 'pointerup') { stU.select(null, null); stU.set({ selAttachment: null, selPleat: null }); }
       // a click on a point that was part of the selection narrows the selection to it
       if (dd?.mode === 'point' && dd.inMulti && !dd.committed && e.type === 'pointerup') stU.select(dd.pieceId, dd.pointId);
@@ -1013,7 +1048,7 @@ export default function PatternEditor() {
             <rect x={-2000} y={-2000} width={4000} height={4000} fill="url(#g10)" />
             {entries.map((en) => {
               const p = en.piece;
-              const active = en.src.id === selPiece && (!en.both || (selInstance ?? 0) === en.inst);
+              const active = selPieces.length > 1 ? selPieces.includes(en.src.id) : en.src.id === selPiece && (!en.both || (selInstance ?? 0) === en.inst);
               return (
                 <PieceView
                   key={en.key}

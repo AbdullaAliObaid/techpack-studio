@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { useStore, usePick } from '../store';
 import { ColorField, LenInput, NumInput, Row, Seg, SubLabel } from './controls';
 const BAND_SWATCH = ['#c0392b', '#ffffff', '#16315f', '#111111', '#d9b45a', '#1f5d3a'];
-import { bandSkips } from './designDoc';
+import { bandLimits, bandSkips } from './designDoc';
 import type { Band } from '../data/edits';
 import Icon from './Icon';
 
@@ -16,6 +16,7 @@ export default function BandsPanel() {
     return () => document.body.classList.remove('band-freehand');
   }, [bandFreehand]);
   const band = bands.find((b) => b.id === selBand) ?? bands[0] ?? null;
+  const lim = bandLimits(project.pieces);
   const total = band ? band.stripes.reduce((s, q) => s + q.height, 0) : 0;
   const patchStripe = (i: number, p: Partial<Band['stripes'][number]>) => band && updateBand(band.id, { stripes: band.stripes.map((s, j) => (j === i ? { ...s, ...p } : s)) });
   const crossing = (b: Band) => project.pieces.filter((p) => !bandSkips(b, p));
@@ -44,7 +45,7 @@ export default function BandsPanel() {
           {bandFreehand && <div className="group-note">The band is highlighted on the pattern. Drag it up or down, drag the pills on its top and bottom edges to make it taller or shorter, and the round handle on the right to tilt it. Lines between stripes resize single stripes.</div>}
           <SubLabel>Position</SubLabel>
           <Row label="Measure from"><Seg<Band['from']> label="Measure from" full={false} value={band.from} options={[{ id: 'shoulder', label: 'Shoulder' }, { id: 'hem', label: 'Hem' }]} onChange={(v) => updateBand(band.id, { from: v })} /></Row>
-          <Row label="Distance"><LenInput units={units} label="Band distance" value={band.offset} min={0} max={120} onChange={(v) => updateBand(band.id, { offset: v })} /></Row>
+          <Row label="Distance"><LenInput units={units} label="Band distance" value={band.offset} min={0} max={lim.offset} onChange={(v) => updateBand(band.id, { offset: v })} /></Row>
           <Row label="Angle"><NumInput label="Band angle in degrees" unit="°" value={band.angle ?? 0} min={-60} max={60} step={1} digits={0} onChange={(v) => updateBand(band.id, { angle: Math.round(v) })} /></Row>
           <div className="group-note">Tilt the band to turn it around the garment. It stays continuous at the side seams. You can also drag the round handle on the chart, and Shift snaps to 15 degrees.</div>
           <div className="group-note">Top edge of the band, {band.offset} cm {band.from === 'shoulder' ? 'down from the high point shoulder' : 'up from the hem'}. Total height {Math.round(total * 10) / 10} cm.</div>
@@ -53,7 +54,7 @@ export default function BandsPanel() {
           {band.stripes.map((s, i) => (
             <div className="dz-stripe" key={i}>
               <span className="dz-stripe-n">{i + 1}</span>
-              <LenInput units={units} label={`Stripe ${i + 1} height`} value={s.height} min={0.2} max={20} onChange={(v) => patchStripe(i, { height: v })} />
+              <LenInput units={units} label={`Stripe ${i + 1} height`} value={s.height} min={lim.min} max={lim.stripe} onChange={(v) => patchStripe(i, { height: v })} />
               <ColorField label={`Stripe ${i + 1} colour`} value={s.color} colors={BAND_SWATCH} onChange={(c) => patchStripe(i, { color: c })} />
               <button className="icon-btn sm danger" aria-label={`Remove stripe ${i + 1}`} disabled={band.stripes.length <= 1} onClick={() => updateBand(band.id, { stripes: band.stripes.filter((_, j) => j !== i) })}><Icon name="minus" size={16} /></button>
             </div>

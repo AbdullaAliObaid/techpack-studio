@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { ContactShadows, OrbitControls } from '@react-three/drei';
 import { useStore, usePick } from '../store';
+import { CheckPreview } from './ProductionChecks';
 import { hitCloth, focusHitMember } from '../three/hitCloth';
 import { SKIN_TONES } from '../three/body';
 import { MODES } from '../sim/pose';
@@ -63,7 +64,18 @@ export default function Viewport3D() {
         // a plain click on the garment (no drag, no orbit) marks that spot on the pattern
         const d = downAt.current; downAt.current = null;
         // Pull mode: a press on the cloth grabs it (src/three/Pull.tsx), it does not mark the pattern
-        if (!d || d.b !== 0 || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || useStore.getState().pullMode) return;
+        const stNow = useStore.getState();
+        // Fabric workspace, Edit mode: Shift adds the piece under the pointer to the selection, Cmd or Ctrl toggles it
+        if (d && d.b === 0 && (e.shiftKey || e.metaKey || e.ctrlKey) && !e.altKey && !stNow.pullMode && stNow.workspace === 'fabric' && stNow.view3dMode === 'edit' && Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 4 && !(e.target as HTMLElement).closest('.vp-top, .vp-bottom, .body-card')) {
+          const h = hitCloth(e.clientX, e.clientY);
+          if (h && stNow.project.pieces.some((q) => q.id === h.pieceId)) {
+            const cur = stNow.selPieces.length > 1 ? stNow.selPieces : stNow.selPiece ? [stNow.selPiece] : [];
+            const has = cur.includes(h.pieceId);
+            stNow.setSelPieces(e.shiftKey && !e.metaKey && !e.ctrlKey ? (has ? cur : [...cur, h.pieceId]) : has ? cur.filter((i) => i !== h.pieceId) : [...cur, h.pieceId]);
+          }
+          return;
+        }
+        if (!d || d.b !== 0 || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || stNow.pullMode) return;
         if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
         const h = hitCloth(e.clientX, e.clientY);
         focusHitMember(h);
@@ -81,6 +93,7 @@ export default function Viewport3D() {
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
       onDrop={(e) => { const f = imageFileOf(e.dataTransfer.files); if (f) { e.preventDefault(); openPhoto(f); } }}
     >
+      <CheckPreview />
       <Canvas shadows frameloop="demand" dpr={VIEW_DPR} gl={{ preserveDrawingBuffer: false, powerPreference: 'high-performance' }} onCreated={captureOnDemand} camera={{ position: [-H * 0.18, H * 0.6, H * 2.3], fov: 32, near: 1, far: 5000 }}>
         <color attach="background" args={[tv['--viewport'] || '#f2f2f7']} />
         <StudioLight />

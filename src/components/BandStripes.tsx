@@ -3,7 +3,7 @@
 // change their heights. Distances snap to whole cm and to the edges of other bands, and show live.
 import { useRef, useState } from 'react';
 import { useStore } from '../store';
-import { bandRanges } from './designDoc';
+import { bandRanges, bandLimits, clampBandTotal } from './designDoc';
 import { clampBandAngle, stripeCorners } from '../data/bandGeom';
 import type { Band } from '../data/edits';
 import type { Piece } from '../data/presets';
@@ -64,7 +64,7 @@ export default function BandStripes({ piece, d, id }: { piece: Piece; d: string;
     if (g.kind === 'top' || g.kind === 'bottom') {
       // grow or shrink the whole band from one edge, the other edge stays put; stripes keep their proportions
       const t0 = total(b);
-      const t1 = Math.max(0.5, Math.min(60, Math.round((t0 + (g.kind === 'bottom' ? dy : -dy)) * 10) / 10));
+      const t1 = clampBandTotal(t0 + (g.kind === 'bottom' ? dy : -dy), useStore.getState().project.pieces);
       const k = t1 / t0;
       const stripes = b.stripes.map((q) => ({ ...q, height: Math.max(0.2, Math.round(q.height * k * 10) / 10) }));
       const grown = stripes.reduce((s2, q) => s2 + q.height, 0) - t0;
@@ -80,7 +80,7 @@ export default function BandStripes({ piece, d, id }: { piece: Piece; d: string;
         const ot = total(o);
         for (const c of [o.offset, o.offset + ot, o.offset - mine, o.offset + ot - mine]) if (Math.abs(off - c) < SNAP) off = c;
       }
-      off = Math.max(0, Math.min(120, off));
+      off = Math.max(0, Math.min(bandLimits(useStore.getState().project.pieces).offset, off));
       st.updateBand(b.id, { offset: off });
       setTip({ x: e.clientX, y: e.clientY, text: `${off} cm from ${b.from}` });
     } else {

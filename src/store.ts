@@ -251,6 +251,16 @@ export interface State {
   redrapeToken: number;
   mode: import('./sim/pose').Mode;
   fabricScope: 'all' | 'piece';
+  /** Fabric workspace: pieces picked together (two or more; one piece is selPiece). Interface state, never saved. */
+  selPieces: string[];
+  /** pieces lit on the 3D garment while an option is hovered (production checks) */
+  hlPieces: string[];
+  /** the production check option being hovered or focused: the 3D view shows its picture (src/components/checkArt.tsx) */
+  checkPreview: { checkId: string; choiceId: string; title: string; label: string; text: string; where: string[] } | null;
+  /** pick several whole pieces; the first becomes selPiece */
+  setSelPieces: (ids: string[]) => void;
+  /** one undo step: this fabric on these pieces, outside or inside (null clears an inside fabric) */
+  setFabricFor: (ids: string[], face: 'outside' | 'inside', fabric: PieceFabric | null) => void;
   past: Snapshot[];
   future: Snapshot[];
   fitToken: number;
@@ -699,6 +709,24 @@ export const useStore = create<State>((set, get) => {
     redrapeToken: 0,
     mode: 'stand',
     fabricScope: 'all',
+    selPieces: [],
+    hlPieces: [],
+    checkPreview: null,
+    setSelPieces: (ids) => {
+      const u = [...new Set(ids)].filter((id) => get().project.pieces.some((p) => p.id === id));
+      set((s) => ({ selPieces: u.length > 1 ? u : [], selPiece: u.length ? (u.includes(s.selPiece ?? '') ? s.selPiece : u[0]) : null, selPoint: null, selMulti: [], selAttachment: null, selPleat: null, ...(u.length ? {} : { selInstance: null, fabricScope: 'all' as const }) }));
+    },
+    setFabricFor: (ids, face, fabric) => {
+      if (!ids.length) return;
+      get().commit();
+      const on = new Set(ids);
+      if (face === 'outside' && fabric) set((s) => ({ project: { ...s.project, pieces: s.project.pieces.map((p) => (on.has(p.id) ? { ...p, fabric: { ...fabric } } : p)), updatedAt: Date.now() } }));
+      else setEdits((e) => {
+        const m = { ...(e.insideFabric ?? {}) };
+        for (const id of ids) if (fabric) m[id] = { ...fabric }; else delete m[id];
+        return { ...e, insideFabric: m };
+      });
+    },
     past: [],
     future: [],
     fitToken: 0,
@@ -748,7 +776,7 @@ export const useStore = create<State>((set, get) => {
       restore(future[0]);
     },
 
-    select: (piece, point = null) => set({ selPiece: piece, selPoint: point, selMulti: [], ...(piece === null ? { selInstance: null, fabricScope: 'all' } : {}) }),
+    select: (piece, point = null) => set({ selPiece: piece, selPoint: point, selMulti: [], selPieces: [], ...(piece === null ? { selInstance: null, fabricScope: 'all' } : {}) }),
 
     measureFlash: null,
     colourBlock: { colour: '#111111', sheen: 'matte', look: 'dyed', h: 6, mode: 'rect', method: 'paint', width: 0.8, tex: 45, bothFaces: true },

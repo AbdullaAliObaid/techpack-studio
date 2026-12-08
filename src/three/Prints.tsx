@@ -454,6 +454,8 @@ export default function Prints({ geo, pat, visible, all }: { geo: THREE.BufferGe
   const finish = useStore((s) => s.project.edits?.finish);
   const pieces = useStore((s) => s.project.pieces);
   const sel = useStore((s) => s.selAttachment);
+  // pieces lit in the 3D view: the ones hovered in a production check, else the Fabric workspace selection
+  const hlKey = useStore((s) => (s.hlPieces.length ? s.hlPieces : s.workspace === 'fabric' ? s.selPieces : s.hlPieces).join('|'));
   const list = useMemo(() => attachments ?? [], [attachments]);
   // pictures and pattern tiles decode asynchronously: repaint the artwork that uses them when they have
   const artTick = useSyncExternalStore(subscribeArt, artVersion);
@@ -592,6 +594,7 @@ export default function Prints({ geo, pat, visible, all }: { geo: THREE.BufferGe
       const art = mine.filter((a) => a.layers.length > 0 || a.id === sel || (a.kind === 'print' && a.fabric) || a.kind === 'label' || (a.id !== own && a.kind !== 'print' && a.kind !== 'embroidery' && a.kind !== 'hardware'));
       const b = bounds[pi];
       if (!b || !isFinite(b.x0)) return;
+      const lit = !own && !!hlKey && hlKey.split('|').includes(pid);
       const inkArt = art.filter((a) => (a.kind !== 'embroidery' && a.kind !== 'label') || a.id === sel);
       const threadArt = art.filter((a) => (a.kind === 'embroidery' && a.layers.length > 0) || a.kind === 'label');
       const inkMat = rig.inkMats[e], threadMat = rig.threadMats[e];
@@ -630,9 +633,9 @@ export default function Prints({ geo, pat, visible, all }: { geo: THREE.BufferGe
       /* ink */
       const asyncInk = inkArt.some((a) => hasPictures(a.layers) || (a.fabric?.pattern && !isPlain(a.fabric.pattern)));
       const hostL = pieceDef && !own && (washy || inkArt.some((a) => blendOf(a) > 0)) ? hostLook(pieceDef.fabric.id) : null;
-      const sig = JSON.stringify([inkArt, occ.length ? occ.map((o) => [o.id, o.x, o.y, o.rotation, o.w, o.h, o.outline, o.points, o.shape]) : 0, myBands, sel, accent, flip, own, asyncInk ? artTick : 0, hostL ? pieceDef!.fabric.id : '', edgeKey, finKey, afterSig]);
+      const sig = JSON.stringify([lit, inkArt, occ.length ? occ.map((o) => [o.id, o.x, o.y, o.rotation, o.w, o.h, o.outline, o.points, o.shape]) : 0, myBands, sel, accent, flip, own, asyncInk ? artTick : 0, hostL ? pieceDef!.fabric.id : '', edgeKey, finKey, afterSig]);
       let slot = rig.ink.get(slotKey);
-      if (inkArt.length || myBands.length || edgeInk.length || myFin || slot) {
+      if (inkArt.length || myBands.length || edgeInk.length || myFin || slot || lit) {
         // pictures need more pixels than flat ink: up to 24 px per cm, never more than 2048 px a side
         const pics = inkArt.some((a) => hasPictures(a.layers));
         const kWant = Math.min(pics ? PICTURE_PX_CM : PX_PER_CM, (pics ? PICTURE_PX_MAX : MAX_PX) / Math.max(b.w, b.h));
@@ -697,9 +700,10 @@ export default function Prints({ geo, pat, visible, all }: { geo: THREE.BufferGe
           }
           paintArts(inkArt.filter((a) => !washed.includes(a)), ctx, true);
           if (edgeInk.length) drawBinding(ctx, pieceDef!, edgeInk);
+          if (lit) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.26; ctx.fillStyle = accent; ctx.fillRect(0, 0, slot.canvas.width, slot.canvas.height); ctx.restore(); }
           if (myFin?.strokes.length) cutOpenings(ctx, myFin.strokes);
           slot.tex.needsUpdate = true;
-          inkMat.visible = inkArt.length > 0 || myBands.length > 0 || edgeInk.length > 0 || !!myFin;
+          inkMat.visible = inkArt.length > 0 || myBands.length > 0 || edgeInk.length > 0 || !!myFin || lit;
           // gloss: the print's own sheen, else the host cloth's (leather and satin shine, knits and twills stay matte)
           applyLook(inkMat, sh ? { ...sheenLook(sh, false) } : bl ? hostL!.look : { ...sheenLook(sh, false), roughness: 0.85 });
           if (washy) { inkMat.roughness = Math.max(inkMat.roughness, 0.93); inkMat.clearcoat = 0; inkMat.sheen = Math.min(inkMat.sheen ?? 0, 0.2); }
@@ -783,7 +787,7 @@ export default function Prints({ geo, pat, visible, all }: { geo: THREE.BufferGe
         }
       }
     });
-  }, [rig, pat, bounds, list, sel, artTick, bands, pieces, edgeTrims, finish]);
+  }, [rig, pat, bounds, list, sel, artTick, bands, pieces, edgeTrims, finish, hlKey]);
 
   /* ---- picking ---- */
   const hit = useMemo(() => {
