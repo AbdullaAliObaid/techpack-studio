@@ -118,3 +118,16 @@ export function snapTargets(entries: Entry[], geos: Map<string, Geo>, moving: Se
 }
 
 const pretty = (t: string) => { const s = t.replace(/[._-]+/g, ' ').trim(); return s.charAt(0).toUpperCase() + s.slice(1); };
+
+/** ids of the pieces whose chart bounding box touches the rectangle (either copy of a piece counts) */
+export function piecesInRect(entries: Entry[], r: { x0: number; y0: number; x1: number; y1: number }): string[] {
+  const out: string[] = [];
+  for (const en of entries) {
+    if (en.src.role === 'custom' && en.src.placement?.mode === 'patch') continue;
+    if (out.includes(en.src.id) || !en.piece.points.length) continue;
+    const xs = en.piece.points.map((q) => en.offset.x + q.x), ys = en.piece.points.map((q) => en.offset.y + q.y);
+    if (Math.max(...xs) < r.x0 || Math.min(...xs) > r.x1 || Math.max(...ys) < r.y0 || Math.min(...ys) > r.y1) continue;
+    out.push(en.src.id);
+  }
+  return out;
+}

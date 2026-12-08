@@ -2087,3 +2087,8 @@ body.band-freehand .editor-svg [data-kind="edge"], body.band-freehand .editor-sv
 @media (prefers-reduced-motion: reduce) {
   .mk-layer, .mk-pulse, .mk-skel .mk-art, .mk-skel.mk-art { animation: none; }
 }
+
+/* Fabric: several pieces picked together */
+.dress-words .dress-names { color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dress-multi-act { display: flex; gap: 8px; flex-wrap: wrap; }
+.dress-multi-act .btn { min-height: 32px; }

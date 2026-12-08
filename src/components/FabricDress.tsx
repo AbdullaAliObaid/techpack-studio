@@ -14,8 +14,8 @@ const key = (f: PieceFabric) => JSON.stringify(f);
 const short = (f: PieceFabric) => fabricLabel(f).replace(/, Custom colour/, ', custom colour');
 
 export default function FabricDress() {
-  const { project, selPiece, selAttachment, fabricScope, viewFace, set, select, commit, updatePiece, updateAttachment, setInsideFabric, setInsideAll } =
-    usePick('project', 'selPiece', 'selAttachment', 'fabricScope', 'viewFace', 'set', 'select', 'commit', 'updatePiece', 'updateAttachment', 'setInsideFabric', 'setInsideAll');
+  const { project, selPiece, selPieces, selAttachment, fabricScope, viewFace, set, select, commit, updatePiece, updateAttachment, setInsideFabric, setInsideAll, setSelPieces, setFabricFor } =
+    usePick('project', 'selPiece', 'selPieces', 'selAttachment', 'fabricScope', 'viewFace', 'set', 'select', 'commit', 'updatePiece', 'updateAttachment', 'setInsideFabric', 'setInsideAll', 'setSelPieces', 'setFabricFor');
   const [part, setPart] = useState<FabricPart>('fabric');
   const style = CATALOG.find((s) => s.id === migrateGarment(project.garment));
   const collar = project.edits?.collar;
@@ -31,7 +31,10 @@ export default function FabricDress() {
   const attT = clothAtts.find((a) => a.id === selAttachment);
   const attHost = attT ? pieces.find((p) => p.id === rootPiece(allAtts, attT)) ?? pieces[0] : undefined;
   const piece = pieces.find((p) => p.id === selPiece);
-  const whole = !attT && (!piece || fabricScope === 'all');
+  // several pieces picked on the chart or in 3D: one change applies to all of them
+  const group = !attT && selPieces.length > 1 ? pieces.filter((p) => selPieces.includes(p.id)) : [];
+  const multi = group.length > 1;
+  const whole = !attT && !multi && (!piece || fabricScope === 'all');
   const target = whole ? undefined : piece;
   const face = attT ? 'outside' : viewFace === 'inside' ? 'inside' : 'outside';
   const faceOf = (p: typeof piece, f: 'outside' | 'inside') => faceName(project.garment, p, f, collar);
@@ -43,17 +46,18 @@ export default function FabricDress() {
   };
 
   // the fabric being edited and how a change is stored
-  const outsideNow = (target ?? pieces[0]).fabric;
+  const outsideNow = (multi ? group[0] : target ?? pieces[0]).fabric;
   const attOwn = attT?.fabric as PieceFabric | undefined;
-  const ownInside = target ? inside[target.id] : pieces.every((p) => inside[p.id]) ? inside[pieces[0].id] : undefined;
+  const ownInside = multi ? (group.every((p) => inside[p.id] && key(inside[p.id]) === key(inside[group[0].id])) ? inside[group[0].id] : undefined) : target ? inside[target.id] : pieces.every((p) => inside[p.id]) ? inside[pieces[0].id] : undefined;
   const current: PieceFabric = attT ? attOwn ?? attHost!.fabric : face === 'outside' ? outsideNow : ownInside ?? outsideNow;
   const onChange = (f: PieceFabric) => {
     if (attT) { commit(); updateAttachment(attT.id, { fabric: { id: f.id, color: f.color, hex: f.hex, pattern: f.pattern } }); return; }
-    if (face === 'outside') setOutside(target?.id ?? null, f);
+    if (multi) setFabricFor(group.map((p) => p.id), face, f);
+    else if (face === 'outside') setOutside(target?.id ?? null, f);
     else if (target) setInsideFabric(target.id, f); else setInsideAll(f);
   };
 
-  const targetWords = attT ? attT.name : whole ? `Whole garment, ${face}` : face === 'outside' ? target!.name : `${target!.name}, ${faceOf(target, 'inside').toLowerCase()}`;
+  const targetWords = attT ? attT.name : multi ? `${group.length} pieces selected` : whole ? `Whole garment, ${face}` : face === 'outside' ? target!.name : `${target!.name}, ${faceOf(target, 'inside').toLowerCase()}`;
 
   // what differs from the main (most common) outside fabric
   const main = useMemo(() => {
@@ -79,11 +83,12 @@ export default function FabricDress() {
     else { select(null); set({ viewFace: r.face, designFace: r.face }); }
   };
   const chooseTarget = (id: string) => {
+    if (id === '__multi') return;
     if (id.startsWith('a:')) { const a = clothAtts.find((q) => q.id === id.slice(2)); if (a) { select(rootPiece(allAtts, a), null); set({ selAttachment: a.id, fabricScope: 'piece' }); } return; }
     set({ selAttachment: null });
     if (id === '') { select(null); set({ fabricScope: 'all' }); } else { select(id, null); set({ fabricScope: 'piece' }); }
   };
-  const label = attT ? attT.name.toLowerCase() : whole ? `whole garment, ${face}` : targetWords.toLowerCase();
+  const label = attT ? attT.name.toLowerCase() : multi ? `${group.length} selected pieces, ${face}` : whole ? `whole garment, ${face}` : targetWords.toLowerCase();
 
   return (
     <>
@@ -93,26 +98,32 @@ export default function FabricDress() {
           <div className="dress-words">
             <span className="mat-kicker">Applies to</span>
             <h2>{targetWords}</h2>
-            <p>{short(current)}{face === 'inside' && !ownInside ? ' (same as outside)' : ''}</p>
+            {multi && <p className="dress-names">{group.map((p) => p.name).join(', ')}</p>}
+            <p>{multi && new Set(group.map((p) => key(face === 'inside' ? inside[p.id] ?? p.fabric : p.fabric))).size > 1 ? 'Different fabrics now. Pick one to give them all the same.' : short(current)}{face === 'inside' && !ownInside && !multi ? ' (same as outside)' : ''}</p>
           </div>
         </div>
         <label className="dress-pick">
-          <select value={attT ? `a:${attT.id}` : whole ? '' : target!.id} onChange={(e) => chooseTarget(e.target.value)} aria-label="Applies to">
+          <select value={attT ? `a:${attT.id}` : multi ? '__multi' : whole ? '' : target!.id} onChange={(e) => chooseTarget(e.target.value)} aria-label="Applies to">
             <option value="">{style?.name ? `Whole ${style.name.toLowerCase()}` : 'Whole garment'}</option>
+            {multi && <option value="__multi">{group.length} pieces selected</option>}
             {pieces.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             {clothAtts.length > 0 && <optgroup label="Pockets, patches and trims">{clothAtts.map((a) => <option key={a.id} value={`a:${a.id}`}>{a.name}</option>)}</optgroup>}
           </select>
         </label>
         {!attT && <Seg<'outside' | 'inside'> label="Face" value={face} onChange={(f) => set({ viewFace: f, designFace: f })}
-          options={[{ id: 'outside', label: whole ? 'Outside' : faceOf(target, 'outside') }, { id: 'inside', label: whole ? 'Inside' : faceOf(target, 'inside') }]} />}
-        {face === 'inside' && <p className="group-note" style={{ padding: 0 }}>{ownInside ? 'The inside has its own fabric.' : 'The inside follows the outside until you change it.'}{ownInside && <> <button className="btn small inline" onClick={() => (target ? setInsideFabric(target.id, null) : setInsideAll(null))}>Same as outside</button></>}</p>}
+          options={[{ id: 'outside', label: whole || multi ? 'Outside' : faceOf(target, 'outside') }, { id: 'inside', label: whole || multi ? 'Inside' : faceOf(target, 'inside') }]} />}
+        <div className="dress-multi-act">
+          {pieces.length > 1 && !attT && <button className="btn small" onClick={() => setSelPieces(pieces.map((p) => p.id))}>Select all pieces</button>}
+          {multi && <button className="btn small" onClick={() => select(null)}>Clear selection</button>}
+        </div>
+        {face === 'inside' && <p className="group-note" style={{ padding: 0 }}>{ownInside ? 'The inside has its own fabric.' : 'The inside follows the outside until you change it.'}{ownInside && <> <button className="btn small inline" onClick={() => (multi ? setFabricFor(group.map((p) => p.id), 'inside', null) : target ? setInsideFabric(target.id, null) : setInsideAll(null))}>Same as outside</button></>}</p>}
       </section>
 
       <Seg<FabricPart> label="What to change" value={part} onChange={setPart} options={[{ id: 'fabric', label: 'Fabric' }, { id: 'colour', label: 'Colour' }, { id: 'pattern', label: 'Pattern' }]} />
       {attT && !!attT.fabric?.pattern && attT.fabric.pattern.id !== 'solid' && part === 'pattern' && (
         <div className="frow"><span className="lbl">Line up with the garment pattern</span><Switch on={!!attT.alignPattern} onChange={(v) => { commit(); updateAttachment(attT.id, { alignPattern: v || undefined }); }} label="Line up with the garment pattern" /></div>
       )}
-      <FabricBrowser key={`${attT ? attT.id : whole ? 'all' : target!.id}-${face}`} idKey={`dress-${face}`} part={part} value={current} onChange={onChange} targetLabel={label} />
+      <FabricBrowser key={`${attT ? attT.id : multi ? group.map((p) => p.id).join('+') : whole ? 'all' : target!.id}-${face}`} idKey={`dress-${face}`} part={part} value={current} onChange={onChange} targetLabel={label} />
 
       {rows.length > 0 && (
         <section className="dress-diff" aria-label="Different from the main fabric">
