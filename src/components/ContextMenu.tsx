@@ -96,14 +96,14 @@ function pointItems(pieceId: string, pointId: string): MenuItem[] {
       { label: 'Make curves', icon: 'pen', onClick: () => st.setSmoothMany(items, true) },
       { label: 'Align and distribute', icon: 'sides', onClick: () => go('shape') },
       { sep: true, label: '' },
-      { label: `Delete ${items.length} points`, icon: 'trash', danger: true, hint: 'Del', onClick: () => { for (const i of items) { const q = S().project.pieces.find((z) => z.id === i.pieceId)?.points.find((z) => z.id === i.pointId); if (q && !q.tag) S().deletePoint(i.pieceId, i.pointId); } S().setMulti([]); } },
+      { label: `Delete ${items.length} points`, icon: 'trash', danger: true, hint: 'Del', onClick: () => { for (const i of items) { const q = S().project.pieces.find((z) => z.id === i.pieceId)?.points.find((z) => z.id === i.pointId); if (q) S().deletePoint(i.pieceId, i.pointId); } S().setMulti([]); } },
     ];
   }
   return [
     { label: pt.smooth ? 'Make corner' : 'Make curve', icon: 'pen', onClick: () => st.toggleSmooth(pieceId, pointId) },
     { label: st.symmetry ? 'Mirror: on, tap to turn off' : 'Mirror to the other half', icon: 'sym', onClick: () => st.set({ symmetry: !st.symmetry }) },
     { sep: true, label: '' },
-    { label: 'Delete point', icon: 'trash', danger: true, hint: 'Del', disabled: !!pt.tag, onClick: () => st.deletePoint(pieceId, pointId) },
+    { label: 'Delete point', icon: 'trash', danger: true, hint: 'Del', onClick: () => st.deletePoint(pieceId, pointId) },
   ];
 }
 

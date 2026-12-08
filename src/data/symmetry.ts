@@ -101,6 +101,17 @@ function specFor(style: StyleId): Spec | null {
   };
 }
 
+/** The point on the mating piece that total symmetry links to this one (front side point to back side point), if any. */
+export function matingPoint(style: StyleId, pieces: Piece[], pieceId: string, pointId: string): { pieceId: string; pointId: string } | null {
+  const piece = pieces.find((p) => p.id === pieceId);
+  const pt = piece?.points.find((q) => q.id === pointId);
+  if (!piece || !pt?.key || piece.splitOf || piece.splitSides?.length) return null;
+  const mate = specFor(style)?.partners(piece.role, pt.key);
+  const mp = mate ? pieces.find((p) => p.role === mate.role && !p.splitOf) : undefined;
+  const mq = mate && mp?.points.find((q) => q.key === mate.key);
+  return mp && mq ? { pieceId: mp.id, pointId: mq.id } : null;
+}
+
 /** Seam family name from a built-in seam id: 'inseam-r' -> 'inseam', 'sleeve-cap-front-l' -> 'sleeve-cap'. */
 const family = (id: string) => (id.startsWith('sleeve-cap') ? 'sleeve-cap' : id.replace(/-(r|l)$/, ''));
 

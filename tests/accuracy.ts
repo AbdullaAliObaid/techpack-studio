@@ -21,6 +21,8 @@ import { buildGarment } from '../src/three/garment';
 import { samplePoly, sliceSpan } from '../src/lib/geometry';
 import { findTag, pieceSpecs } from '../src/lib/specs';
 import { readFileSync } from 'node:fs';
+import { planDelete } from '../src/data/pointDelete';
+import { outlineLength } from '../src/lib/geometry';
 import { builtinSeams, faceLabel, faceOf, instanceLabel, visibleFace } from '../src/sim/seams';
 import { labelSewing, labelSize } from '../src/data/labels';
 import { outwardSignsHosted } from '../src/sim/detailsAttach';
@@ -913,6 +915,61 @@ console.log(`ok   all ${CATALOG.length} styles keep their point keys across bodi
   const en = layoutEntries('jeans', pieces, true).filter((e) => e.src.id === back.id);
   const wpts = en.map((e) => outlinePointsOn(lop, e, [lop]).map((q) => ({ x: q.x - e.offset.x, y: q.y - e.offset.y })));
   yes('on the chart the right leg shows the mirror image', wpts.length === 2 && wpts[0].every((q, i) => Math.abs(q.x + wpts[1][i].x) < 1e-6 && Math.abs(q.y - wpts[1][i].y) < 1e-6));
+}
+
+
+// ---- deleting drafted points ----
+console.log('\n== deleting points ==');
+{
+  const yes = (name: string, cond: boolean, info = '') => { if (!cond) fails++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${info ? '  ' + info : ''}`); };
+  const S = () => useStore.getState();
+  S().newProject('basic-tee');
+  S().set({ symmetry: false, totalSymmetry: false } as never);
+  const fr0 = S().project.pieces.find((p) => p.role === 'front')!;
+  const ids0 = builtinSeams('basic-tee', S().project.pieces, S().project.edits).map((s) => s.id).sort().join();
+  const mid = fr0.points.find((q) => q.key === 'front.4')!; // armhole middle: inside the left sleeve cap seam
+  const r1 = S().deletePoint(fr0.id, mid.id);
+  const pcs = S().project.pieces, fr1 = pcs.find((p) => p.role === 'front')!;
+  yes('a drafted point inside a seam edge can be deleted', r1 === null && fr1.points.length === fr0.points.length - 1 && !fr1.points.some((q) => q.id === mid.id), r1 ?? '');
+  const ids1 = builtinSeams('basic-tee', pcs, S().project.edits).map((s) => s.id).sort().join();
+  yes('every built-in seam is still there after the delete', ids0 === ids1);
+  const G = assemble('basic-tee', pcs, DEFAULT_BODY, 2.2, NO_COLLIDER, S().project.edits)!;
+  const sewn = ids1.split(',').every((id) => (G.seamLinks[id]?.length ?? 0) > 0);
+  yes('the edited tee still sews every seam in 3D', sewn);
+  const rows = seamReport('basic-tee', pcs, S().project.edits);
+  const side = rows.filter((r) => r.seams?.some((id) => id.startsWith('side') || id.startsWith('shoulder')));
+  yes('untouched seams still walk exactly', side.length >= 2 && side.every((r) => Math.abs(r.a - r.b) < 0.05), side.map((r) => `${r.label} ${r.a.toFixed(2)}/${r.b.toFixed(2)}`).join('; '));
+  const cap = rows.find((r) => r.seams?.includes('sleeve-cap-front-r'));
+  const k = (key: string) => fr1.points.find((q) => q.key === key)!.id;
+  const bk1 = pcs.find((p) => p.role === 'back')!, kb = (key: string) => bk1.points.find((q) => q.key === key)!.id;
+  const armhole = outlineLength(fr1.points, k('front.3'), k('front.5')) + outlineLength(bk1.points, kb('back.3m'), kb('back.5m'));
+  yes('the seam over the deleted point spans the new edge and the report walks it', !!cap && [cap.a, cap.b].some((v) => Math.abs(v - armhole) < 0.05), cap ? `${cap.a.toFixed(2)}/${cap.b.toFixed(2)} vs ${armhole.toFixed(2)}` : 'no row');
+  S().undo();
+  yes('undo brings the point back', S().project.pieces.find((p) => p.role === 'front')!.points.some((q) => q.id === mid.id));
+  // a seam end is refused with a reason, nothing changes
+  const fr = S().project.pieces.find((p) => p.role === 'front')!;
+  const end = fr.points.find((q) => q.key === 'front.5')!; // underarm: side seam and sleeve cap end
+  const before = JSON.stringify(S().project.pieces);
+  const r2 = S().deletePoint(fr.id, end.id);
+  yes('deleting a seam end gives the reason', !!r2 && /joins the .*(side seam|sleeve)/.test(r2) && /move it instead/.test(r2) && JSON.stringify(S().project.pieces) === before, r2 ?? '');
+  const waist = fr.points.find((q) => q.tag === 'waist')!;
+  const r3 = S().deletePoint(fr.id, waist.id);
+  yes('a measurement landmark is refused with the measurement named', !!r3 && /waist measurement/.test(r3), r3 ?? '');
+  // symmetry deletes the mirror; total symmetry the mate on the back and its mirror too
+  S().set({ symmetry: true } as never);
+  const r4 = S().deletePoint(fr.id, mid.id);
+  const f4 = S().project.pieces.find((p) => p.role === 'front')!;
+  yes('symmetry deletes the mirrored point too', r4 === null && !f4.points.some((q) => q.id === mid.id || q.id === mid.mirror) && f4.points.length === fr.points.length - 2);
+  S().undo();
+  S().set({ totalSymmetry: true } as never);
+  const bk = S().project.pieces.find((p) => p.role === 'back')!;
+  S().deletePoint(fr.id, mid.id);
+  const f5 = S().project.pieces.find((p) => p.role === 'front')!, b5 = S().project.pieces.find((p) => p.role === 'back')!;
+  yes('total symmetry deletes the mating back point and its mirror too', f5.points.length === fr.points.length - 2 && b5.points.length === bk.points.length - 2 && !b5.points.some((q) => q.key === 'back.4' || q.key === 'back.4m'));
+  S().set({ symmetry: false, totalSymmetry: false } as never);
+  // a pleat on the merged edge keeps its place
+  const pl = planDelete('basic-tee', S().project.pieces, { ...EMPTY_EDITS }, fr.id, fr.points.find((q) => q.key === 'front.1')!.id);
+  yes('a neckline middle point can go too (the neckband spans the new edge)', pl.ok);
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nall checks passed');

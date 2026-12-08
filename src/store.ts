@@ -14,6 +14,8 @@ import { rowSlots, pleatIntakeOf, EMPTY_EDITS, ZERO_POSE, type Face, type Attach
 import { FEMALE_BODY, MALE_BODY } from './three/body';
 import { setMeasurement as setBodyMeasurement } from './data/bodyEstimate';
 import { applyMoves, linkedMoves } from './data/symmetry';
+import { planDelete } from './data/pointDelete';
+import { notify } from './components/notify';
 import { rejoinSide, splitSide } from './data/split';
 import { insertOutlinePoint, moveOutlinePoint, outlineEditable, removeOutlinePoint } from './data/attachOutline';
 import { setMeasurement, targetKey, type MeasureTarget } from './data/measureEdit';
@@ -321,7 +323,8 @@ export interface State {
   removeEdgeTrim: (id: string) => void;
   movePiece: (pieceId: string, offset: Pt) => void;
   insertPoint: (pieceId: string, seg: number, t: number) => string | null;
-  deletePoint: (pieceId: string, pointId: string) => void;
+  /** delete a point (and its symmetry partners); returns the reason when it cannot go, null when deleted */
+  deletePoint: (pieceId: string, pointId: string) => string | null;
   toggleSmooth: (pieceId: string, pointId: string) => void;
   setFabric: (fabricId: string, color: number) => void;
   /** fabric, colour (palette index or custom hex) and pattern on the selected piece, or the whole garment */
@@ -871,20 +874,18 @@ export const useStore = create<State>((set, get) => {
     },
 
     deletePoint: (pieceId, pointId) => {
-      const { symmetry, project } = get();
-      const p = project.pieces.find((q) => q.id === pieceId);
-      if (!p) return;
-      const pt = p.points.find((q) => q.id === pointId);
-      if (!pt || pt.tag) return; // keep measurement anchors
-      const drop = new Set([pointId]);
-      if (symmetry && pt.mirror && pt.mirror !== pointId) drop.add(pt.mirror);
-      if (p.points.length - drop.size < 3) return;
+      // any point can go unless a seam, mark or measurement needs it (src/data/pointDelete.ts); the reason is shown
+      const { symmetry, totalSymmetry, project } = get();
+      const plan = planDelete(project.garment, project.pieces, project.edits ?? EMPTY_EDITS, pieceId, pointId, { symmetry, totalSymmetry });
+      if (!plan.ok) {
+        notify({ id: `point-keep-${pointId}`, title: "This point can't be deleted", body: plan.reason, tone: 'info' });
+        return plan.reason;
+      }
       get().commit();
-      const points = p.points
-        .filter((q) => !drop.has(q.id))
-        .map((q) => (q.mirror && drop.has(q.mirror) ? { ...q, mirror: null } : q));
-      setPieces(mapPiece(project.pieces, pieceId, (q) => ({ ...q, points })));
+      set((s) => ({ project: { ...s.project, pieces: plan.pieces, edits: plan.edits, updatedAt: Date.now() } }));
       set({ selPoint: null });
+      if (plan.notice) notify({ id: `point-partner-${pointId}`, title: 'Point deleted', body: plan.notice, tone: 'info' });
+      return null;
     },
 
     toggleSmooth: (pieceId, pointId) => {

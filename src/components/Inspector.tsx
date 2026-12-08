@@ -66,7 +66,7 @@ export function PointCard() {
       {point.tag && <div className="kv"><span>Anchor</span><b>{point.tag}</b></div>}
       <div className="row">
         <button className="btn small" onClick={() => toggleSmooth(piece.id, point.id)}>{point.smooth ? 'Make corner' : 'Make curve'}</button>
-        <button className="btn small ghost" disabled={!!point.tag} onClick={() => deletePoint(piece.id, point.id)}>Delete</button>
+        <button className="btn small ghost" onClick={() => deletePoint(piece.id, point.id)}>Delete</button>
       </div>
     </Disclosure>
   );
