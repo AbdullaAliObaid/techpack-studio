@@ -457,7 +457,7 @@ export function stitchLines(style: StyleId, pieces: Piece[], edits: Edits = EMPT
       // bartacks across both ends of the opening, along the pull
       const end = (a: Pt, b: Pt): Pt[] => {
         const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
-        return [{ x: a.x - ux * 0.1, y: a.y - uy * 0.1 }, { x: a.x + ux * 0.95, y: a.y + uy * 0.95 }];
+        return [{ x: a.x + ux * 0.2, y: a.y + uy * 0.2 }, { x: a.x + ux * 1.1, y: a.y + uy * 1.1 }];
       };
       bar(end(curve[0], curve[1]), 'Bartack, pocket top');
       bar(end(curve[24], curve[23]), 'Bartack, pocket side');

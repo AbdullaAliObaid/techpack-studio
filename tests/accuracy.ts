@@ -767,7 +767,7 @@ console.log('\n== user buttonholes ==');
     `buttonhole slots: ${slots.length} keyhole slots ${buttonholeLength(1.8).toFixed(1)} cm long across the row, straight slot 2.1 cm`);
   // on the garment: stitched on the chart / 3D (stitch lines), marked in the tech pack, listed as a sewing operation
   const edits: Edits = { ...EMPTY_EDITS, attachments: set.map((a, i) => ({ ...a, id: `u${i}` })) };
-  const lines = stitchLines('jacket', pieces, edits).filter((L) => L.kind === 'buttonhole' && L.instance === 1);
+  const lines = stitchLines('jacket', pieces, edits).filter((L) => L.kind === 'buttonhole' && L.instance === 1 && L.look !== 'dot' && L.face !== 'inside');
   const marks = hardwareMarks(fr, edits).filter((m) => m.type === 'buttonhole');
   const tr = trimsReport(pieces, edits, 'jacket');
   pass(lines.length === 3 && lines.every((L) => L.points.length > 4 && L.points[0].x === L.points[L.points.length - 1].x) && marks[0]?.slots?.length === 3

@@ -5,6 +5,7 @@ import { assemble } from '../src/sim/setup';
 import { calibratedField } from '../src/three/bodyField';
 import { meshField, GridCollider } from '../src/three/mesher';
 import { buildDetails, ANCHOR } from '../src/sim/details';
+import { buildStitches } from '../src/sim/detailsStitch';
 import { migrateGarment, styleById } from '../src/data/catalog';
 import { buildHardware } from '../src/sim/detailsHardware';
 import { buildAttachmentDetails, outwardSignsHosted } from '../src/sim/detailsAttach';
@@ -18,9 +19,9 @@ const check = (ok: boolean, msg: string) => { if (!ok) { fail++; console.log('FA
 
 // buttons, belt loops and rivets are attachments on the pattern now (src/data/construction.ts): the stitching pass adds none
 const expect: Record<string, { dashes: [number, number]; loops?: [number, number]; rivets?: [number, number]; buttons?: [number, number] }> = {
-  jacket: { dashes: [300, 40000] },
-  shirt: { dashes: [200, 40000] },
-  pants: { dashes: [500, 40000] },
+  jacket: { dashes: [0, 0] },
+  shirt: { dashes: [0, 0] },
+  pants: { dashes: [0, 0] },
 };
 for (const g of ['jacket', 'shirt', 'pants'] as GarmentType[]) {
   const G = assemble(g, makePreset(g, DEFAULT_BODY), DEFAULT_BODY, 1.8, collider)!;
@@ -56,7 +57,13 @@ for (const g of ['jacket', 'shirt', 'pants'] as GarmentType[]) {
   }
   let bad = 0; for (let i = 0; i < m.dashCount; i++) { const p = (o: number) => { let x = 0, y = 0, z = 0; for (let j = 0; j < 3; j++) { const v = m.dashTri[i * 6 + o + j] * 3, w = m.dashW[i * 6 + o + j]; x += w * G.sim.pos[v]; y += w * G.sim.pos[v + 1]; z += w * G.sim.pos[v + 2]; } return [x, y, z]; }; const a = p(0), b = p(3); if (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 1.2) bad++; }
   console.log("  long dashes", bad, "max", longest.toFixed(2));
-  check(bad < m.dashCount * 0.03, `${g} long dashes ${bad}`);
+  check(bad <= m.dashCount * 0.03, `${g} long dashes ${bad}`);
+  // the stitching is ribbons from the stitch specs now: realistic scale, not the old big dashes
+  const sm = buildStitches(G, migrateGarment(g));
+  console.log('  stitch rows', sm.rowCount, 'nodes', sm.nodeCount);
+  check(sm.rowCount > 5 && sm.nodeCount > 100, `${g} stitch rows ${sm.rowCount}`);
+  check(Math.max(...sm.rowWidth) < 1.2, `${g} no stitch row wider than 1.2 cm`);
+  for (let i = 0; i < sm.nodeCount * 3; i++) if (!(sm.nodeTri[i] < sm.n)) { check(false, `${g} stitch node index`); break; }
 }
 // hardware and stitching of an attachment with `instance` appear on that copy only
 {
