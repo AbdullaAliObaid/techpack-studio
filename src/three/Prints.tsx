@@ -700,7 +700,7 @@ export default function Prints({ geo, pat, visible, all }: { geo: THREE.BufferGe
           }
           paintArts(inkArt.filter((a) => !washed.includes(a)), ctx, true);
           if (edgeInk.length) drawBinding(ctx, pieceDef!, edgeInk);
-          if (lit) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.34; ctx.fillStyle = accent; ctx.fillRect(0, 0, slot.canvas.width, slot.canvas.height); ctx.restore(); }
+          if (lit) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 0.26; ctx.fillStyle = accent; ctx.fillRect(0, 0, slot.canvas.width, slot.canvas.height); ctx.restore(); }
           if (myFin?.strokes.length) cutOpenings(ctx, myFin.strokes);
           slot.tex.needsUpdate = true;
           inkMat.visible = inkArt.length > 0 || myBands.length > 0 || edgeInk.length > 0 || !!myFin || lit;

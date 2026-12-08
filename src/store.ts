@@ -253,6 +253,8 @@ export interface State {
   selPieces: string[];
   /** pieces lit on the 3D garment while an option is hovered (production checks) */
   hlPieces: string[];
+  /** the production check option being hovered or focused: the 3D view shows its picture (src/components/checkArt.tsx) */
+  checkPreview: { checkId: string; choiceId: string; title: string; label: string; text: string; where: string[] } | null;
   /** pick several whole pieces; the first becomes selPiece */
   setSelPieces: (ids: string[]) => void;
   /** one undo step: this fabric on these pieces, outside or inside (null clears an inside fabric) */
@@ -706,6 +708,7 @@ export const useStore = create<State>((set, get) => {
     fabricScope: 'all',
     selPieces: [],
     hlPieces: [],
+    checkPreview: null,
     setSelPieces: (ids) => {
       const u = [...new Set(ids)].filter((id) => get().project.pieces.some((p) => p.id === id));
       set((s) => ({ selPieces: u.length > 1 ? u : [], selPiece: u.length ? (u.includes(s.selPiece ?? '') ? s.selPiece : u[0]) : null, selPoint: null, selMulti: [], selAttachment: null, selPleat: null, ...(u.length ? {} : { selInstance: null, fabricScope: 'all' as const }) }));

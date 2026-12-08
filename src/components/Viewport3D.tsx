@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { ContactShadows, OrbitControls } from '@react-three/drei';
 import { useStore, usePick } from '../store';
+import { CheckPreview } from './ProductionChecks';
 import { hitCloth, focusHitMember } from '../three/hitCloth';
 import { SKIN_TONES } from '../three/body';
 import { MODES } from '../sim/pose';
@@ -92,6 +93,7 @@ export default function Viewport3D() {
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
       onDrop={(e) => { const f = imageFileOf(e.dataTransfer.files); if (f) { e.preventDefault(); openPhoto(f); } }}
     >
+      <CheckPreview />
       <Canvas shadows frameloop="demand" dpr={VIEW_DPR} gl={{ preserveDrawingBuffer: false, powerPreference: 'high-performance' }} onCreated={captureOnDemand} camera={{ position: [-H * 0.18, H * 0.6, H * 2.3], fov: 32, near: 1, far: 5000 }}>
         <color attach="background" args={[tv['--viewport'] || '#f2f2f7']} />
         <StudioLight />
