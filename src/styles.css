@@ -1996,6 +1996,8 @@ body.band-freehand .editor-svg [data-kind="edge"], body.band-freehand .editor-sv
 .boundary { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; padding: 24px; margin: auto; max-width: 360px; color: var(--label); }
 .boundary span { color: var(--text-2); font-size: 14px; }
 
+} /* closes the @media (prefers-reduced-transparency) block opened at the .notice-card rule above, which was never closed */
+
 /* ---------- Marketplace and shared projects ---------- */
 .mk-layer { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg-grouped); height: 100vh; height: 100dvh; animation: mk-in 220ms ease-out; }
 @keyframes mk-in { from { opacity: 0; transform: translateY(12px); } }
@@ -2016,7 +2018,7 @@ body.band-freehand .editor-svg [data-kind="edge"], body.band-freehand .editor-sv
 .mk-info small { font-size: 12px; color: var(--text-2); }
 .mk-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px 12px; }
 .mk-price { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.mk-skel .mk-art, .mk-skel.mk-art { background: linear-gradient(in oklch 100deg, var(--fill-2) 30%, var(--fill) 50%, var(--fill-2) 70%); background-size: 300% 100%; animation: mk-shine 1.4s linear infinite; }
+.mk-skel .mk-art, .mk-skel.mk-art { background: linear-gradient(100deg in oklch, var(--fill-2) 30%, var(--fill) 50%, var(--fill-2) 70%); background-size: 300% 100%; animation: mk-shine 1.4s linear infinite; }
 .mk-skel { min-height: 260px; }
 @keyframes mk-shine { to { background-position: -150% 0; } }
 .mk-empty { margin: 64px auto; max-width: 420px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--text-2); padding: 0 16px; }
