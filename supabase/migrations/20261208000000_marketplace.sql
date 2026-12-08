@@ -234,6 +234,18 @@ begin
 end;
 $$;
 
+-- Who holds the lock, judged by the database clock (browsers' clocks drift). Members only.
+create or replace function public.project_lock_status(p_project uuid)
+returns table (free boolean, locked_by uuid, locked_by_name text, locked_at timestamptz, updated_at timestamptz)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if public.project_role(p_project) is null then raise exception 'not a member' using errcode = '42501'; end if;
+  return query select (p.locked_by is null or p.locked_at is null or p.locked_at < now() - interval '2 minutes'),
+    p.locked_by, pr.display_name, p.locked_at, p.updated_at
+    from public.projects p left join public.profiles pr on pr.id = p.locked_by where p.id = p_project;
+end;
+$$;
+
 -- Invite by email. Always answers the same way, whether or not the email has an account.
 create or replace function public.invite_project_member(p_project uuid, p_email text, p_role text)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -313,7 +325,7 @@ grant delete on public.project_members to authenticated;
 grant select on public.project_invites to authenticated;
 grant delete on public.project_invites to authenticated;
 
-grant execute on function public.acquire_project_lock(uuid), public.release_project_lock(uuid), public.invite_project_member(uuid, text, text) to authenticated;
+grant execute on function public.acquire_project_lock(uuid), public.release_project_lock(uuid), public.project_lock_status(uuid), public.invite_project_member(uuid, text, text) to authenticated;
 grant execute on function public.record_purchase(text, uuid, uuid, text, integer, integer, text, text) to service_role;
 -- used inside policies
 grant execute on function public.project_role(uuid), public.shares_project_with(uuid), public.is_public_creator(uuid), public.is_onboarded(uuid), public.pattern_file_has_buyers(text) to anon, authenticated;

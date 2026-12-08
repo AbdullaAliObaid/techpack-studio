@@ -1,6 +1,6 @@
 -- Policy tests. Run with: supabase test db
 begin;
-select plan(31);
+select plan(32);
 
 -- three people: a creator (onboarded), a buyer, a stranger
 insert into auth.users (id, email) values
@@ -83,6 +83,7 @@ set local role authenticated;
 set local request.jwt.claims = '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}';
 select is((select ok from public.acquire_project_lock('bbbbbbbb-0000-0000-0000-000000000001')), false, 'editor cannot take a held lock');
 select is((select locked_by_name from public.acquire_project_lock('bbbbbbbb-0000-0000-0000-000000000001')), 'creator', 'editor sees who holds it');
+select is((select free from public.project_lock_status('bbbbbbbb-0000-0000-0000-000000000001')), false, 'status shows the lock as taken');
 select throws_ok($$ select public.invite_project_member('bbbbbbbb-0000-0000-0000-000000000001', 'x@example.com', 'editor') $$,
   '42501', null, 'only the owner can share');
 

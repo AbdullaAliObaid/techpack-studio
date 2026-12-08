@@ -10,10 +10,14 @@ import { piecesToDxf } from '../lib/exportDxf';
 import { realSizePdf, type Paper } from '../lib/exportPrint';
 import { flushSave, goHome, openNewFlow } from './nav';
 import { exportProjectFile, shareProjects } from './uiData';
+import { CollabStatus, openMarket, openSell, openShare } from './Market';
+import { cloudConfigured } from '../lib/supabase';
+import { useReadOnly } from '../lib/market/session';
 
 export default function TopBar() {
   const { project, units, past, future, set, undo, redo, loadProject, rename, theme, drawer } = usePick('project', 'units', 'past', 'future', 'set', 'undo', 'redo', 'loadProject', 'rename', 'theme', 'drawer');
   const [menu, setMenu] = useState<'open' | 'export' | 'theme' | null>(null);
+  const readOnly = useReadOnly();
   const [saved, setSaved] = useState(true);
   const [list, setList] = useState<Project[]>([]);
   const ref = useRef<HTMLDivElement>(null);
@@ -97,6 +101,8 @@ export default function TopBar() {
               <button role="menuitem" className="menu-row" onClick={() => { setMenu(null); goHome(); }}><Icon name="home" size={18} /><span>All projects</span></button>
               <button role="menuitem" className="menu-row" onClick={() => { setMenu(null); openNewFlow('change', 'editor'); }}><Icon name="garment" size={18} /><span>Change style of this project…</span></button>
               <button role="menuitem" className="menu-row" onClick={() => { setMenu(null); void shareProjects([project]); }}><Icon name="share" size={18} /><span>Share…</span></button>
+              {cloudConfigured && <button role="menuitem" className="menu-row" onClick={() => { setMenu(null); openShare(); }}><Icon name="share" size={18} /><span>Share with people…</span></button>}
+              {cloudConfigured && <button role="menuitem" className="menu-row" onClick={() => { setMenu(null); openSell(); }}><Icon name="tag" size={18} /><span>Sell this pattern…</span></button>}
               <button role="menuitem" className="menu-row" onClick={() => { setMenu(null); exportProjectFile([project]); }}><Icon name="folder" size={18} /><span>Export file</span></button>
               <div className="menu-sep" role="separator" />
               <div className="menu-label">Saved on this device</div>
@@ -116,10 +122,12 @@ export default function TopBar() {
           )}
         </div>
         <button className="btn ghost" title="Duplicate this project" onClick={duplicate}><Icon name="copy" size={16} /> Duplicate</button>
+        {cloudConfigured && <button className="btn ghost" title="Buy and sell patterns" onClick={() => { setMenu(null); openMarket(); }}><Icon name="tag" size={16} /> Marketplace</button>}
       </div>
 
-      <input className="proj-name" aria-label="Project name" value={project.name} onChange={(e) => rename(e.target.value)} />
+      <input className="proj-name" aria-label="Project name" value={project.name} readOnly={readOnly} onChange={(e) => rename(e.target.value)} />
       <span className="save-state" role="status">{saved ? 'Saved' : 'Saving…'}</span>
+      <CollabStatus />
 
       <div className="spacer" />
 
@@ -156,8 +164,8 @@ export default function TopBar() {
         )}
       </div>
       <button className="icon-btn drawer-toggle" title="Show or hide the panel" aria-label="Show or hide the panel" aria-pressed={drawer} onClick={() => set({ drawer: !drawer })}><Icon name="sidebar" /></button>
-      <button className="icon-btn" disabled={!past.length} onClick={undo} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
-      <button className="icon-btn" disabled={!future.length} onClick={redo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" /></button>
+      <button className="icon-btn" disabled={!past.length || readOnly} onClick={undo} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" /></button>
+      <button className="icon-btn" disabled={!future.length || readOnly} onClick={redo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" /></button>
       <div className="seg" role="group" aria-label="Units">
         <button className={units === 'cm' ? 'on' : ''} aria-pressed={units === 'cm'} onClick={() => set({ units: 'cm' })}>cm</button>
         <button className={units === 'in' ? 'on' : ''} aria-pressed={units === 'in'} onClick={() => set({ units: 'in' })}>in</button>

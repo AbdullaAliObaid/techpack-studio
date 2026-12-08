@@ -10,6 +10,7 @@ const PATTERNS = [
   { name: 'Stripe secret key', re: /\bsk_(test|live)_[A-Za-z0-9]{8,}/ },
   { name: 'Stripe restricted key', re: /\brk_(test|live)_[A-Za-z0-9]{8,}/ },
   { name: 'Stripe webhook secret', re: /\bwhsec_[A-Za-z0-9+/=]{8,}/ },
+  { name: 'Supabase secret key', re: /\bsb_secret_[A-Za-z0-9_-]{8,}/ },
   { name: 'Upstash token name', re: /UPSTASH_REDIS_REST_TOKEN/ },
 ];
 const JWT = /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g;
