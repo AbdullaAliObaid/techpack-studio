@@ -19,7 +19,7 @@ import { styleById, type StyleId } from '../data/catalog';
 import { fabricById } from '../data/fabrics';
 import { BODY_FIELDS, limbGirths } from '../three/body';
 import { bbox, centroid, offsetInward, samplePoly, type Pt } from './geometry';
-import { constructionReport, productionChecks, checkRows, seamReport, cutList, fabricBom, fabricText, fitTable, garmentSpecs, hardwareMarks, noteRows, pieceSpecs, placementMarks, trimDetails, trimsReport, type TrimDetail, FABRIC_WIDTH, MARKER_WASTE } from './specs';
+import { constructionReport, productionChecks, checkRows, seamReport, stitchSpecRows, STITCH_NOTE, cutList, fabricBom, fabricText, fitTable, garmentSpecs, hardwareMarks, noteRows, pieceSpecs, placementMarks, trimDetails, trimsReport, type TrimDetail, FABRIC_WIDTH, MARKER_WASTE } from './specs';
 import { pathRings, shapePolygon } from './shapes';
 import { artworkExtent } from './clipLayers';
 import { ringArea, scaleRings, traceTextUnit } from './textTrace';
@@ -583,6 +583,10 @@ export async function buildTechPack(p: Project, units: Units, snapshot: string |
   sh.y += 3;
   table(sh, [{ title: 'Seam', w: 76 }, { title: 'Type', w: 24 }, { title: 'Stitch', w: 92 }, { title: 'Allow.', w: 22, align: 'right' }, { title: `Edges ${U}`, w: 30, align: 'right' }, { title: 'Note', w: 29 }],
     cons.seams.map((r, i) => [r.label, r.type, r.stitch, r.allowance, seamRows[i] ? `${u(seamRows[i].a)} / ${u(seamRows[i].b)}` : '', r.note ?? '']), { title: 'Seams' });
+  table(sh, [{ title: 'Seam or place', w: 62 }, { title: 'ISO stitch', w: 44 }, { title: 'Finish', w: 28 }, { title: 'SPI', w: 16 }, { title: 'Thread', w: 34 }, { title: 'Colour', w: 30 }, { title: 'Purpose', w: 57 }],
+    stitchSpecRows(p.garment, p.pieces, edits).map((r) => [r.place, r.iso, r.finish, r.spi, r.thread, r.colour, r.purpose]), { title: 'Stitch and seam specification' });
+  doc.setFont('helvetica', 'italic').setFontSize(8.5).setTextColor(INK).text(STITCH_NOTE, M, sh.y + 3);
+  sh.y += 6;
   if (cons.pleats.length) {
     table(sh, [{ title: 'Piece', w: 44 }, { title: 'Side', w: 42 }, { title: 'Type', w: 22 }, { title: `Depth ${U}`, w: 24, align: 'right' }, { title: `Intake ${U}`, w: 24, align: 'right' }, { title: `Fold length ${U}`, w: 28, align: 'right' }, { title: 'Position', w: 50 }],
       cons.pleats.map((r) => [r.piece, r.side, r.type, u(r.depth), u(r.intake), u(r.length), r.at]), { title: 'Pleats' });

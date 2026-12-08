@@ -4,7 +4,8 @@ import { rowSlots, type Attachment, type Edits, type Face, type Hardware, type P
 import { shownBox } from './clipLayers';
 import { attachmentPolygons, attachmentShapes, outlinePolygon, SHAPES } from './shapes';
 import { builtinSeams, faceLabel, faceOf, instanceLabel, crownCount } from '../sim/seams';
-import { buttonholeSlots } from '../data/construction';
+import { buttonholeSlots, stitchTargets } from '../data/construction';
+import { FINISH_INFO, THREAD_INFO, colourWords, purposeWords, spiOf, stitchName } from '../data/stitches';
 import { labelMaterial, labelSewing, labelSize } from '../data/labels';
 import { FABRIC_CATEGORIES, FABRICS, PATTERNS, colorName, compositionOf, fabricById, fabricHex, fabricThickness, patternLabel, withPatternDefaults, type FabricRef } from '../data/fabrics';
 import { patternEditsText } from '../data/patterns';
@@ -1371,4 +1372,20 @@ export function outfitReport(outfit: Outfit, projects: Project[]): OutfitReport 
       trims: trims.reduce((s, t) => s + t.qty, 0),
     },
   };
+}
+
+/** the tech pack's Stitch and seam specification: one row per seam, hem, edge and detail with its stitch */
+export interface StitchSpecRow { place: string; iso: string; finish: string; spi: string; thread: string; colour: string; purpose: string; design: boolean }
+export const STITCH_NOTE = 'Only stitches marked Design topstitch are meant to show.';
+export function stitchSpecRows(type: GarmentType, pieces: Piece[], edits?: Edits): StitchSpecRow[] {
+  return stitchTargets(type, pieces, edits).map((t) => ({
+    place: t.label,
+    iso: stitchName(t.spec),
+    finish: t.spec.finish ? FINISH_INFO[t.spec.finish].name : 'None',
+    spi: `${spiOf(t.spec)} SPI`,
+    thread: THREAD_INFO[t.spec.thread ?? 'poly-core'].name,
+    colour: colourWords(t.spec),
+    purpose: purposeWords(t.spec),
+    design: t.spec.purpose === 'design',
+  }));
 }
