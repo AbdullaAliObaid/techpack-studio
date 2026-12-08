@@ -260,6 +260,30 @@ begin
 end;
 $$;
 
+-- Record a Checkout result. Called only by the server (service role) from the verified Stripe webhook.
+-- Idempotent on the Checkout Session id, and never moves a paid purchase back to pending or failed when Stripe
+-- delivers events out of order. Answers 'duplicate_paid' when the buyer already owns the pattern from another session
+-- (refund that one by hand).
+create or replace function public.record_purchase(
+  p_session text, p_pattern uuid, p_buyer uuid, p_intent text, p_amount integer, p_fee integer, p_currency text, p_status text)
+returns text language plpgsql security definer set search_path = '' as $$
+begin
+  if p_status not in ('pending', 'paid', 'failed', 'refunded') then raise exception 'bad status' using errcode = '22023'; end if;
+  insert into public.purchases as u (pattern_id, buyer_id, stripe_checkout_session_id, stripe_payment_intent_id, amount_cents, application_fee_cents, currency, status)
+  values (p_pattern, p_buyer, p_session, p_intent, p_amount, p_fee, coalesce(p_currency, 'usd'), p_status)
+  on conflict (stripe_checkout_session_id) do update set
+    stripe_payment_intent_id = coalesce(excluded.stripe_payment_intent_id, u.stripe_payment_intent_id),
+    status = case
+      when u.status = 'paid' and excluded.status in ('pending', 'failed') then u.status
+      when u.status = 'refunded' then u.status
+      when u.status = 'failed' and excluded.status = 'pending' then u.status
+      else excluded.status end;
+  return 'ok';
+exception when unique_violation then
+  return 'duplicate_paid';
+end;
+$$;
+
 -- =====================================================================================================================
 -- privileges: start from nothing, grant only what the browser needs
 -- =====================================================================================================================
@@ -290,6 +314,7 @@ grant select on public.project_invites to authenticated;
 grant delete on public.project_invites to authenticated;
 
 grant execute on function public.acquire_project_lock(uuid), public.release_project_lock(uuid), public.invite_project_member(uuid, text, text) to authenticated;
+grant execute on function public.record_purchase(text, uuid, uuid, text, integer, integer, text, text) to service_role;
 -- used inside policies
 grant execute on function public.project_role(uuid), public.shares_project_with(uuid), public.is_public_creator(uuid), public.is_onboarded(uuid), public.pattern_file_has_buyers(text) to anon, authenticated;
 
@@ -374,6 +399,7 @@ create view public.public_patterns with (security_invoker = true) as
          p.currency, p.preview_path, p.style_id, p.created_at, p.search
   from public.patterns p join public.profiles pr on pr.id = p.creator_id
   where p.published;
+revoke all on public.public_patterns from anon, authenticated;
 grant select on public.public_patterns to anon, authenticated;
 
 -- =====================================================================================================================
