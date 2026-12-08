@@ -1205,6 +1205,9 @@ function PieceView(props: {
     const on = a.id === selAttachment;
     const fr = top ? frameOn(entry, a) : { x: a.x, y: a.y, rotation: a.rotation }; // on the left copy the position and turn mirror, the artwork does not flip
     const hw = a.kind === 'hardware';
+    // a row of trims (buttons, holes) reflected onto the mirrored copy keeps its order along the piece: turning it by
+    // minus the angle would run the row the other way, so button 1 and hole 1 would land at opposite ends
+    if (hw && top && entry.mirror) fr.rotation = 180 - a.rotation;
     const letters = a.outline === 'shape' && a.shape === 'text';
     const hitW = Math.max(a.w, px(16)), hitH = Math.max(a.h, px(16));
     const face = a.face ?? 'outside';

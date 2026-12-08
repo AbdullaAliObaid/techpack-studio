@@ -1145,8 +1145,20 @@ export const useStore = create<State>((set, get) => {
       const left = rowSlots(a.hardware).filter((s) => s !== k);
       if (!left.length) { get().removeAttachment(id); if (partner) get().removeMatch(); return; }
       get().commit();
-      const skipIn = (q: typeof a) => ({ ...q, hardware: { ...q.hardware!, skip: [...new Set([...(q.hardware!.skip ?? []), k])].sort((x, y) => x - y) } });
-      setEdits((e) => ({ ...e, attachments: e.attachments.map((q) => (q.id === id || (partner && q.id === partner.id) ? skipIn(q) : q)) }));
+      // the partner row can run the other way (holes top to bottom, buttons bottom to top): match the slot by where it
+      // sits on the piece, not by its number
+      const at = (q: typeof a, j: number) => {
+        const n = Math.max(1, Math.round(q.hardware!.count ?? 1)), sp = q.hardware!.spacing ?? Math.max(1.5, q.hardware!.size * 2);
+        const off = (j - (n - 1) / 2) * sp, r = (q.rotation ?? 0) * Math.PI / 180;
+        return { x: q.x + Math.cos(r) * off, y: q.y + Math.sin(r) * off };
+      };
+      const here = at(a, k);
+      const pk = partner?.hardware ? rowSlots(partner.hardware).reduce((best, j) => {
+        const d = Math.abs(at(partner, j).y - here.y) * 10 + Math.abs(Math.abs(at(partner, j).x) - Math.abs(here.x));
+        return d < best.d ? { j, d } : best;
+      }, { j: k, d: Infinity }).j : k;
+      const skipIn = (q: typeof a, j: number) => ({ ...q, hardware: { ...q.hardware!, skip: [...new Set([...(q.hardware!.skip ?? []), j])].sort((x, y) => x - y) } });
+      setEdits((e) => ({ ...e, attachments: e.attachments.map((q) => (q.id === id ? skipIn(q, k) : partner && q.id === partner.id ? skipIn(q, pk) : q)) }));
     },
     restoreRow: (id) => {
       get().commit();
