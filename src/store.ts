@@ -12,6 +12,7 @@ import { bezAt, toBeziers, type PPoint, type Pt } from './lib/geometry';
 import { fromUnit, uid, type Units } from './lib/units';
 import { rowSlots, pleatIntakeOf, EMPTY_EDITS, ZERO_POSE, type Face, type Attachment, type CustomPose, type CustomSeam, type Edits, type EdgeRef, type Placement, type Pleat } from './data/edits';
 import { FEMALE_BODY, MALE_BODY } from './three/body';
+import { setMeasurement as setBodyMeasurement } from './data/bodyEstimate';
 import { applyMoves, linkedMoves } from './data/symmetry';
 import { rejoinSide, splitSide } from './data/split';
 import { insertOutlinePoint, moveOutlinePoint, outlineEditable, removeOutlinePoint } from './data/attachOutline';
@@ -906,8 +907,9 @@ export const useStore = create<State>((set, get) => {
 
     setBody: (key, v) =>
       set((s) => {
-        const body = { ...s.project.body, [key]: v } as Body;
-        if (v === undefined) delete (body as unknown as Record<string, unknown>)[key];
+        // a typed value is the user's own; clearing a main measurement goes back to its estimate, and estimated
+        // ones follow the main inputs (src/data/bodyEstimate.ts)
+        const body = setBodyMeasurement(s.project.body, key, v);
         const r = s.project.linkPattern ? regradeAll(s.project, s.project.body, body) : {};
         return { project: { ...s.project, body, ...r, updatedAt: Date.now() } };
       }),

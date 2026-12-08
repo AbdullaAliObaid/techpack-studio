@@ -14,6 +14,7 @@ import { EMPTY_EDITS, type Attachment, type Band, type CustomSeam, type EdgeRef,
 import { ALL_KINDS } from '../data/finish';
 import { FABRICS, type FabricPattern } from '../data/fabrics';
 import { DEFAULT_BODY, FEMALE_BODY, type Body } from '../three/body';
+import { MAIN_ESTIMATED, type MainEstimated } from '../data/bodyEstimate';
 import { uid } from './units';
 
 /** Bump when the stored shape changes in a way old code could not read. Stamped on every save. */
@@ -117,7 +118,7 @@ const fixLining = (v: unknown) => (isObj(v) && str(v.id) && FABRICS.some((f) => 
 
 // ---- body ----
 const BODY_NUMS = ['height', 'chest', 'waist', 'hips', 'shoulder', 'arm', 'inseam', 'neck'] as const;
-const BODY_OPT = ['thigh', 'calf', 'bicep', 'wrist', 'ankle', 'head'] as const;
+const BODY_OPT = ['thigh', 'knee', 'calf', 'bicep', 'wrist', 'ankle', 'head', 'underbust', 'highHip', 'shoulderSlope', 'backLength'] as const;
 export function fixBody(v: unknown): Body {
   const o = isObj(v) ? v : {};
   const base = o.sex === 'female' ? FEMALE_BODY : DEFAULT_BODY;
@@ -125,6 +126,12 @@ export function fixBody(v: unknown): Body {
   if (o.sex === 'male' || o.sex === 'female') out.sex = o.sex; else delete out.sex;
   for (const k of BODY_NUMS) if (fin(o[k]) && (o[k] as number) > 0) out[k] = o[k] as number;
   for (const k of BODY_OPT) if (fin(o[k]) && (o[k] as number) > 0) out[k] = o[k] as number; else delete out[k];
+  // which main measurements are estimates: only from the save (a body saved before estimates existed was all typed)
+  delete out.est;
+  if (Array.isArray(o.est)) {
+    const est = (o.est as unknown[]).filter((k): k is MainEstimated => typeof k === 'string' && (MAIN_ESTIMATED as readonly string[]).includes(k));
+    if (est.length) out.est = [...new Set(est)];
+  }
   return out;
 }
 
