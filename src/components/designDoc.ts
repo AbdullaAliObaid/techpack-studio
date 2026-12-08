@@ -218,6 +218,12 @@ export interface BandStripe {
   slope?: number;
 }
 /** Where the band's stripes sit on one piece, in that piece's own pattern coordinates (cm), or null when it skips the piece. */
+/** Longest piece, top to bottom (cm): the most a band, a stripe or a band distance can reach. */
+export const garmentLength = (pieces: Piece[]) => Math.max(20, Math.ceil(Math.max(0, ...pieces.map((q) => pieceBottom(q) - pieceTop(q)))));
+/** The limits for band fields and handles, from the garment length. A band can cover the whole body. */
+export const bandLimits = (pieces: Piece[]) => { const len = garmentLength(pieces); return { min: 0.2, stripe: len, total: len, offset: len }; };
+/** Clamp a total band height, rounded to 0.1 cm. */
+export const clampBandTotal = (v: number, pieces: Piece[]) => Math.max(0.5, Math.min(bandLimits(pieces).total, Math.round(v * 10) / 10));
 export function bandRanges(b: Band, p: Piece): BandStripe[] | null {
   if (bandSkips(b, p) || !b.stripes.length) return null;
   const total = b.stripes.reduce((s, q) => s + q.height, 0);

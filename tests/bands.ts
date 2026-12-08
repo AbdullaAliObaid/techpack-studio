@@ -1,6 +1,6 @@
 // Run: npx tsx tests/bands.ts (part of npm test). A tilted band stays continuous across the side seams.
 import { freshProject } from '../src/store';
-import { bandRanges } from '../src/components/designDoc';
+import { bandRanges, bandLimits, clampBandTotal, garmentLength } from '../src/components/designDoc';
 import type { Band } from '../src/data/edits';
 
 let fails = 0;
@@ -33,5 +33,12 @@ for (const a of [20, -35, 60]) {
 }
 // angle outside the range is clamped
 ok(Math.abs((bandRanges(mk(200), front)![0].slope ?? 0) - Math.tan(Math.PI / 3)) < 1e-9, 'angle is clamped to 60 degrees');
+// band and stripe limits follow the garment length, not a fixed 20 or 60 cm
+{
+  const len = garmentLength(p.pieces), lim = bandLimits(p.pieces);
+  ok(len > 60, `garment length ${len} cm is more than the old 60 cm cap`);
+  ok(lim.stripe === len && lim.total === len && lim.min === 0.2, 'limits are the garment length, minimum 0.2 cm');
+  ok(clampBandTotal(len + 50, p.pieces) === len && clampBandTotal(70, p.pieces) === 70 && clampBandTotal(0, p.pieces) === 0.5, 'total height clamps to the garment length');
+}
 if (fails) { console.error(`${fails} failed`); process.exit(1); }
 console.log('band tests passed');
