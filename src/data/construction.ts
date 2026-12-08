@@ -20,7 +20,8 @@ import { uid } from '../lib/units';
 import type { Body } from '../three/body';
 import { migrateGarment, styleById, type StyleId } from './catalog';
 import { draft, isSplitFront, pocketOpening, regradePoints, splitFrontStyle, flyStyle, frontPocketStyle, type Fit } from './draft';
-import { EMPTY_EDITS, rowSlots, type Attachment, type EdgeRef, type Edits, type Hardware } from './edits';
+import { EMPTY_EDITS, rowSlots, type Attachment, type EdgeRef, type Edits, type Hardware, type StitchSpec } from './edits';
+import { needlesOf, resolveStitch, stitchKey, stitchRows, type StitchFace, type StitchKind, type StitchLook } from './stitches';
 import { fabricHex } from './fabrics';
 import { INSIDE_ROLES, makePreset, type Piece } from './presets';
 import { builtinSeams, instanceCount } from '../sim/seams';
@@ -270,12 +271,12 @@ function flyZip(front: Piece) {
 /* stitching lines                                                                                                   */
 
 /** 'opening': a line the piece is cut along (the jeans pocket opening), drawn on the chart, not stitched */
-export type StitchKind = 'topstitch' | 'edge' | 'hem' | 'brim' | 'pocket' | 'fly' | 'opening' | 'buttonhole';
+export type StitchLineKind = 'seam' | 'topstitch' | 'edge' | 'hem' | 'brim' | 'pocket' | 'fly' | 'opening' | 'buttonhole' | 'bartack';
 export interface StitchLine {
   pieceId: string;
   /** placed copy of a piece cut more than once; omitted: every copy (the copies are mirror images) */
   instance?: number;
-  kind: StitchKind;
+  kind: StitchLineKind;
   /** one needle row, piece-local pattern coords (cm) */
   points: Pt[];
   /** thread colour: CSS colour, or 'match' (a tone of the fabric) */
@@ -283,6 +284,14 @@ export interface StitchLine {
   /** distance in from the edge or line it follows (cm) */
   offset: number;
   label: string;
+  /** the place it belongs to in Edits.stitches (stitchKey), and the stitch made there; absent on the pocket opening cut line */
+  target?: string;
+  spec?: StitchSpec;
+  /** what the row looks like and on which face (stitchRows) */
+  look?: StitchLook;
+  face?: StitchFace;
+  width?: number;
+  thick?: number;
 }
 
 const TRIMS = new Set(['collar', 'cuff', 'waistband', 'neckband', 'placket', 'brim']);
@@ -328,26 +337,31 @@ function clipTo(poly: Pt[], pts: Pt[]): Pt[][] {
 
 const signedArea = (pts: Pt[]) => pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + p.x * q.y - q.x * p.y; }, 0) / 2;
 
+/** the place and wording of the stitching on a free edge, from the piece */
+const hemLabel = (p: Piece) => `${p.name} hem`;
+
 /**
- * Every stitching line of the garment, per piece, in the piece's own pattern coords: topstitching beside the seams
- * (on the piece that is pressed over, the trim side of a trim seam), edge stitching round trims, hems on the free
- * edges, the stitched rows of a brim, the jeans pocket openings and the fly J stitch. From the style's Details and the
- * sewing of this pattern (built-in seams minus detached ones, plus custom seams).
+ * Every line of stitching of the garment, per piece, in the piece's own pattern coords. Each line is one row of a
+ * stitch spec (src/data/stitches.ts): the seam joins (overlock and finishes show inside, felled seams show outside),
+ * topstitching beside seams, hems on the free edges, edge stitching round trims, the stitched rows of a brim, the jeans
+ * pocket openings, the fly J stitch, bartacks and buttonholes. From the style, the designer's stitch changes
+ * (Edits.stitches) and the sewing of this pattern (built-in seams minus detached ones, plus custom seams).
  */
 export function stitchLines(style: StyleId, pieces: Piece[], edits: Edits = EMPTY_EDITS): StitchLine[] {
   const st = styleById(migrateGarment(style));
   const d = st.details;
   const t = d.topstitch;
-  const color = t?.color ?? 'match';
   const out: StitchLine[] = [];
   const off = new Set(edits.detachedSeams);
-  const sewn = new Map<string, Map<number, boolean>>(); // piece -> segment -> topstitched on this side
-  const mark = (refs: EdgeRef[], own: boolean) => {
+  const sid = st.id;
+  type Mark = { own: boolean; id: string };
+  const sewn = new Map<string, Map<number, Mark>>(); // piece -> segment -> sewn on this side, by which seam
+  const mark = (refs: EdgeRef[], own: boolean, id: string) => {
     for (const r of refs) {
       const p = pieces.find((q) => q.id === r.pieceId);
       if (!p) continue;
       const m = sewn.get(p.id) ?? sewn.set(p.id, new Map()).get(p.id)!;
-      for (const i of segsOf(p, r.fromId, r.toId)) m.set(i, (m.get(i) ?? false) || own);
+      for (const i of segsOf(p, r.fromId, r.toId)) { const o = m.get(i); m.set(i, { own: (o?.own ?? false) || own, id: o && o.own && !own ? o.id : id }); }
     }
   };
   const isTrim = (refs: EdgeRef[]) => refs.every((r) => TRIMS.has(pieces.find((q) => q.id === r.pieceId)?.role ?? ''));
@@ -356,18 +370,32 @@ export function stitchLines(style: StyleId, pieces: Piece[], edits: Edits = EMPT
     const ta = isTrim(bs.a), tb = isTrim(bs.b);
     // a trim seam is pressed towards the trim and stitched on it; a body seam is pressed to its first side
     const ownA = ta !== tb ? ta : true;
-    mark(bs.a, ownA); mark(bs.b, !ownA);
+    mark(bs.a, ownA, bs.id); mark(bs.b, !ownA, bs.id);
   }
-  for (const cs of edits.customSeams) { mark([cs.a], true); mark([cs.b], false); }
+  for (const cs of edits.customSeams) { mark([cs.a], true, cs.id); mark([cs.b], false, cs.id); }
+
+  /** the rows of a spec along a line of a piece, inside the piece; `base` is where the first needle row sits */
+  const emit = (p: Piece, pts: Pt[], side: number, poly: Pt[], key: string, kind: StitchLineKind, sp: StitchSpec, base: number, label: string, centre = false) => {
+    const rows = stitchRows(sp, kind === 'seam' || kind === 'topstitch' || kind === 'hem' || kind === 'edge' || kind === 'brim' || kind === 'pocket' || kind === 'fly' || kind === 'bartack' || kind === 'buttonhole' ? kind : 'topstitch');
+    const outer = rows.filter((r) => r.face === 'outside');
+    const shift = centre && outer.length ? -(Math.max(...outer.map((r) => r.off)) / 2) : 0;
+    for (const r of rows) {
+      const o = base + shift + r.off;
+      if (o < 0.05 && kind !== 'seam') continue;
+      for (const part of clipTo(poly, offsetLine(pts, Math.max(0, o), side))) {
+        out.push({ pieceId: p.id, kind, points: part, color: sp.colorMode === 'custom' && sp.color ? sp.color : 'match', offset: o, label, target: key, spec: sp, look: r.look, face: r.face, width: r.width, thick: r.thick });
+      }
+    }
+  };
 
   for (const p of pieces) {
     if (p.role === 'custom' || INSIDE_ROLES.has(p.role)) continue;
     const n = p.points.length;
     if (n < 3) continue;
     const side = signedArea(p.points) >= 0 ? 1 : -1; // inward is to the left of travel for a positive (y down) outline
-    const m = sewn.get(p.id) ?? new Map<number, boolean>();
-    const cls = (i: number) => (m.has(i) ? (m.get(i) ? 'own' : 'other') : 'free');
-    // runs of segments of one kind, starting where the kind changes
+    const m = sewn.get(p.id) ?? new Map<number, Mark>();
+    const cls = (i: number) => { const k = m.get(i); return k ? `${k.own ? 'own' : 'other'}:${k.id}` : 'free'; };
+    // runs of segments of one kind (and one seam), starting where the kind changes
     let start = 0;
     while (start < n && cls(start) === cls((start + n - 1) % n)) start++;
     if (start === n) start = 0;
@@ -378,46 +406,61 @@ export function stitchLines(style: StyleId, pieces: Piece[], edits: Edits = EMPT
       if (last && last.kind === k) last.segs.push(i); else runs.push({ kind: k, segs: [i] });
     }
     const trim = TRIMS.has(p.role);
+    const poly = samplePoly(p.points, 12);
     for (const run of runs) {
-      if (run.kind === 'other') continue;
+      if (run.kind.startsWith('other')) continue;
       const pts = run.segs.flatMap((i, j) => segPts(p, i).slice(j ? 1 : 0));
-      let rows: number[] = [], kind: StitchKind = 'topstitch', label = '';
-      if (run.kind === 'own') {
-        if (!t) continue;
-        rows = t.needles === 2 ? [t.offset, t.offset + 0.6] : [t.offset];
-        label = t.needles === 2 ? 'Double needle topstitch' : 'Topstitch';
-      } else if (p.role === 'brim') {
-        const o = t?.offset ?? 0.5;
-        rows = [o, o + 0.6, o + 1.2]; kind = 'brim'; label = 'Brim stitching';
+      if (run.kind.startsWith('own')) {
+        const id = run.kind.slice(4);
+        const join = resolveStitch(sid, stitchKey('seam', id), { kind: 'seam', id }, edits);
+        if (join) emit(p, pts, side, poly, stitchKey('seam', id), 'seam', join, 0, `${join.type} seam`);
+        const top = resolveStitch(sid, stitchKey('topstitch', id), { kind: 'topstitch', id }, edits);
+        if (top) emit(p, pts, side, poly, stitchKey('topstitch', id), 'topstitch', top, t?.offset ?? 0.5, needlesOf(top) > 1 ? 'Double needle topstitch' : 'Topstitch');
+        continue;
+      }
+      if (p.role === 'brim') {
+        const sp = resolveStitch(sid, stitchKey('brim', p.id), { kind: 'brim', id: p.role }, edits);
+        if (sp) emit(p, pts, side, poly, stitchKey('brim', p.id), 'brim', sp, t?.offset ?? 0.5, 'Brim stitching');
       } else if (trim) {
-        if (!t) continue;
-        rows = [Math.min(0.4, t.offset)]; kind = 'edge'; label = 'Edge stitch';
-      } else if (d.hem) {
-        const dep = Math.max(0.5, d.hem.depth);
-        rows = d.hem.needles === 2 ? [Math.max(0.3, dep - 0.3), dep + 0.3] : [dep]; kind = 'hem';
-        label = `${d.hem.needles === 2 ? 'Double needle hem' : 'Hem'}, ${dep} cm`;
-      } else continue;
-      // a row runs on the piece only: where a narrowing piece (a visor point) is thinner than the row is deep, it stops
-      const poly = samplePoly(p.points, 12);
-      for (const o of rows) for (const part of clipTo(poly, offsetLine(pts, o, side))) out.push({ pieceId: p.id, kind, points: part, color, offset: o, label });
+        const sp = resolveStitch(sid, stitchKey('edge', p.id), { kind: 'edge', id: p.role }, edits);
+        if (sp) emit(p, pts, side, poly, stitchKey('edge', p.id), 'edge', sp, Math.min(0.4, t?.offset ?? 0.4), 'Edge stitch');
+      } else {
+        const sp = resolveStitch(sid, stitchKey('hem', p.id), { kind: 'hem', id: p.role }, edits);
+        if (!sp) continue;
+        const dep = Math.max(0.5, d.hem?.depth ?? 1);
+        emit(p, pts, side, poly, stitchKey('hem', p.id), 'hem', sp, dep, `${hemLabel(p)}, ${dep} cm`, true);
+      }
     }
   }
 
-  // jeans: the front pocket openings (two rows on the leg side of the curve) and the fly J stitch
+  // jeans: the front pocket openings (rows on the leg side of the curve), the fly J stitch and the bartacks
   const front = pieces.find((p) => p.role === 'front');
   if (st.family === 'pants' && front) {
+    const pocketSpec = resolveStitch(sid, 'pocket', { kind: 'pocket', id: 'pocket' }, edits);
+    const barSpec = resolveStitch(sid, 'bartack', { kind: 'bartack', id: 'bartack' }, edits);
     const po = frontPocketStyle(st.id) ? pocketOpening(front.points) : null;
+    const bar = (pts: Pt[], label: string, inst?: number) => {
+      if (!barSpec) return;
+      for (const r of stitchRows(barSpec, 'bartack')) out.push({ pieceId: front.id, ...(inst !== undefined ? { instance: inst } : {}), kind: 'bartack', points: pts, color: barSpec.colorMode === 'custom' && barSpec.color ? barSpec.color : 'match', offset: 0, label, target: 'bartack', spec: barSpec, look: r.look, face: r.face, width: r.width, thick: r.thick });
+    };
     if (po) {
       const curve: Pt[] = Array.from({ length: 25 }, (_, i) => {
         const s = i / 24, a = (1 - s) ** 2, b = 2 * (1 - s) * s, c = s * s;
         return { x: a * po.A.x + b * po.C.x + c * po.B.x, y: a * po.A.y + b * po.C.y + c * po.B.y };
       });
-      out.push({ pieceId: front.id, kind: 'opening', points: curve, color, offset: 0, label: 'Pocket opening' });
+      out.push({ pieceId: front.id, kind: 'opening', points: curve, color: 'match', offset: 0, label: 'Pocket opening' });
       // the rows sit on the leg side, away from the corner the pocket is cut from
       const corner = key(front, 'front.1')!;
       const mid = curve[12], probe = offsetLine(curve, 1, 1)[12];
       const s = Math.hypot(probe.x - corner.x, probe.y - corner.y) > Math.hypot(mid.x - corner.x, mid.y - corner.y) ? 1 : -1;
-      for (const o of t?.needles === 2 ? [0.6, 1.2] : [0.6]) out.push({ pieceId: front.id, kind: 'pocket', points: offsetLine(curve, o, s), color, offset: o, label: 'Pocket opening topstitch' });
+      if (pocketSpec) for (const r of stitchRows(pocketSpec, 'pocket')) out.push({ pieceId: front.id, kind: 'pocket', points: offsetLine(curve, 0.6 + r.off, s), color: pocketSpec.colorMode === 'custom' && pocketSpec.color ? pocketSpec.color : 'match', offset: 0.6 + r.off, label: 'Pocket opening topstitch', target: 'pocket', spec: pocketSpec, look: r.look, face: r.face, width: r.width, thick: r.thick });
+      // bartacks across both ends of the opening, along the pull
+      const end = (a: Pt, b: Pt): Pt[] => {
+        const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
+        return [{ x: a.x + ux * 0.2, y: a.y + uy * 0.2 }, { x: a.x + ux * 1.1, y: a.y + uy * 1.1 }];
+      };
+      bar(end(curve[0], curve[1]), 'Bartack, pocket top');
+      bar(end(curve[24], curve[23]), 'Bartack, pocket side');
     }
     const z = flyStyle(st.id) ? flyZip(front) : null;
     if (z) {
@@ -428,16 +471,63 @@ export function stitchLines(style: StyleId, pieces: Piece[], edits: Edits = EMPT
       for (let i = 0; i <= 12; i++) pts.push(at(0.3 + ((end - 3.5) * i) / 12, inset));
       for (let i = 1; i <= 10; i++) { const a = (i / 10) * (Math.PI / 2); pts.push(at(end - 3.5 + 3.5 * Math.sin(a), inset * Math.cos(a))); }
       const inst = edits.attachments.find((a) => a.builtin && a.hardware?.type === 'zipper' && a.pieceId === front.id)?.instance ?? 0;
-      for (const o of t?.needles === 2 ? [0, 0.6] : [0]) out.push({ pieceId: front.id, instance: inst, kind: 'fly', points: o ? offsetLine(pts, o, -1) : pts, color, offset: inset + o, label: 'Fly J stitch' });
+      const flySpec = resolveStitch(sid, 'fly', { kind: 'fly', id: 'fly' }, edits);
+      if (flySpec) for (const r of stitchRows(flySpec, 'fly')) out.push({ pieceId: front.id, instance: inst, kind: 'fly', points: r.off ? offsetLine(pts, r.off, -1) : pts, color: flySpec.colorMode === 'custom' && flySpec.color ? flySpec.color : 'match', offset: inset + r.off, label: 'Fly J stitch', target: 'fly', spec: flySpec, look: r.look, face: r.face, width: r.width, thick: r.thick });
+      bar([at(end - 3.6, inset + 0.1), at(end - 3.6 + 0.9, inset + 0.1)].map((q) => q), 'Bartack, fly base', inst);
     }
   }
   // buttonholes (the style's and the user's): each stitched outline, closed, on the copy it is cut in
+  const bh = resolveStitch(sid, 'buttonhole', { kind: 'buttonhole', id: 'buttonhole' }, edits);
   for (const a of edits.attachments) {
-    if (!a.buttonhole || a.kind !== 'hardware' || !pieces.some((p) => p.id === a.pieceId)) continue;
-    for (const slot of buttonholeSlots(a, true)) out.push({
+    if (!bh || !a.buttonhole || a.kind !== 'hardware' || !pieces.some((p) => p.id === a.pieceId)) continue;
+    const colour = a.thread ?? (bh.colorMode === 'custom' && bh.color ? bh.color : 'match');
+    for (const slot of buttonholeSlots(a, true)) for (const r of stitchRows(bh, 'buttonhole')) out.push({
       pieceId: a.pieceId, ...(a.instance !== undefined ? { instance: a.instance } : {}), kind: 'buttonhole', points: [...slot, slot[0]],
-      color: a.thread ?? 'match', offset: 0, label: a.hardware?.holeStyle === 'keyhole' ? 'Keyhole buttonhole' : 'Buttonhole',
+      color: colour, offset: 0, label: a.hardware?.holeStyle === 'keyhole' ? 'Keyhole buttonhole' : 'Buttonhole', target: 'buttonhole', spec: bh, look: r.look, face: r.face, width: r.width, thick: r.thick,
     });
+  }
+  return out;
+}
+
+/** A place that has stitching, for the stitch list in the Seams workspace and the tech pack table. */
+export interface StitchTarget {
+  key: string;
+  kind: StitchKind;
+  /** plain language name: 'Left side seam', 'Waistband topstitch', 'Front hem' */
+  label: string;
+  /** group in lists: 'Seams', 'Topstitching', 'Hems', 'Edges', 'Details' */
+  group: 'Seams' | 'Topstitching' | 'Hems and edges' | 'Details';
+  spec: StitchSpec;
+  /** seam ids it belongs to (a seam row), for hovering */
+  seamId?: string;
+}
+
+/**
+ * Every place the garment has stitching, with the stitch made there: one row per sewn seam, plus the topstitch beside
+ * it where there is one, the hems and trim edges, and the pocket, fly, bartack and buttonhole stitching. Seams that are
+ * detached have none.
+ */
+export function stitchTargets(style: StyleId, pieces: Piece[], edits: Edits = EMPTY_EDITS): StitchTarget[] {
+  const st = styleById(migrateGarment(style));
+  const off = new Set(edits.detachedSeams);
+  const out: StitchTarget[] = [];
+  const nameOf = (id: string) => pieces.find((p) => p.id === id)?.name ?? 'Piece';
+  const seams = [...builtinSeams(st.id, pieces, edits).filter((s) => !off.has(s.id)).map((s) => ({ id: s.id, label: s.label })), ...edits.customSeams.map((c, i) => ({ id: c.id, label: `Seam ${i + 1}: ${nameOf(c.a.pieceId)} to ${nameOf(c.b.pieceId)}` }))];
+  for (const s of seams) {
+    const join = resolveStitch(st.id, s.id, { kind: 'seam', id: s.id }, edits);
+    if (join) out.push({ key: s.id, kind: 'seam', label: s.label, group: 'Seams', spec: join, seamId: s.id });
+    const top = resolveStitch(st.id, `top:${s.id}`, { kind: 'topstitch', id: s.id }, edits);
+    if (top) out.push({ key: `top:${s.id}`, kind: 'topstitch', label: `${s.label}, topstitch`, group: 'Topstitching', spec: top, seamId: s.id });
+  }
+  // places found by walking the free edges of the pieces
+  const seen = new Set<string>();
+  for (const L of stitchLines(st.id, pieces, edits)) {
+    if (!L.target || !L.spec || seen.has(L.target) || L.kind === 'seam' || L.kind === 'topstitch') continue;
+    seen.add(L.target);
+    const kind = L.kind === 'opening' ? 'pocket' : L.kind;
+    const pn = nameOf(L.pieceId);
+    const label = kind === 'hem' ? `${pn} hem` : kind === 'edge' ? `${pn} edge stitch` : kind === 'brim' ? `${pn} stitching` : kind === 'pocket' ? 'Front pocket opening' : kind === 'fly' ? 'Fly J stitch' : kind === 'bartack' ? 'Bartacks' : 'Buttonholes';
+    out.push({ key: L.target, kind: kind as StitchKind, label, group: kind === 'hem' || kind === 'edge' || kind === 'brim' ? 'Hems and edges' : 'Details', spec: L.spec });
   }
   return out;
 }

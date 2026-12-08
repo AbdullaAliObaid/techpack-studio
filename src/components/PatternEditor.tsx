@@ -5,6 +5,7 @@ import { inspectAttachment, inspectPiece } from './inspect';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 import { useStore, usePick } from '../store';
+import { stitchLines, type StitchLine } from '../data/construction';
 import type { Piece } from '../data/presets';
 import { fabricById } from '../data/fabrics';
 import {
@@ -85,6 +86,7 @@ export default function PatternEditor() {
   const pointers = useRef(new Map<number, Pt>());
   const lastTap = useRef<{ t: number; key: string }>({ t: 0, key: '' });
 
+  const showConstruction = useStore((st) => st.showConstruction);
   const { project, tool, symmetry, showMeasure, showStitch, selPiece, selPoint, selInstance, units, fitToken, selAttachment, selPleat, hoverSeam, seamDraft, penDraft, penSnap, showBothSides, pieceFlow, blockDraft, measureTool } = usePick('project', 'tool', 'symmetry', 'showMeasure', 'showStitch', 'selPiece', 'selPoint', 'selInstance', 'units', 'fitToken', 'selAttachment', 'selPleat', 'hoverSeam', 'seamDraft', 'penDraft', 'penSnap', 'showBothSides', 'pieceFlow', 'blockDraft', 'measureTool');
   const pieces = project.pieces;
   const edits = project.edits;
@@ -176,6 +178,12 @@ export default function PatternEditor() {
 
   // ---- seam runs to draw, grouped by piece ------------------------------
   const seamList = useMemo(() => builtinSeams(project.garment, pieces, project.edits), [project.garment, pieces, project.edits]);
+  // stitching lines of the garment per piece, for the chart
+  const stitchesByPiece = useMemo(() => {
+    const m = new Map<string, StitchLine[]>();
+    for (const L of stitchLines(project.garment, project.pieces, project.edits)) (m.get(L.pieceId) ?? m.set(L.pieceId, []).get(L.pieceId)!).push(L);
+    return m;
+  }, [project.garment, project.pieces, project.edits]);
   const runsByPiece = useMemo(() => {
     const m = new Map<string, Run[]>();
     const add = (r: Run) => m.set(r.ref.pieceId, [...(m.get(r.ref.pieceId) ?? []), r]);
@@ -1017,6 +1025,8 @@ export default function PatternEditor() {
                   symmetry={symmetry}
                   showMeasure={showMeasure}
                   showStitch={showStitch}
+                  showConstruction={showConstruction}
+                  stitches={stitchesByPiece.get(p.id)}
                   units={units}
                   tool={tool}
                   attachments={(edits?.attachments ?? []).filter((a) => a.pieceId === p.id && onCopy(a.instance, en))}
@@ -1143,6 +1153,8 @@ function PieceView(props: {
   symmetry: boolean;
   showMeasure: boolean;
   showStitch: boolean;
+  showConstruction: boolean;
+  stitches?: StitchLine[];
   units: 'cm' | 'in';
   tool: string;
   attachments: Attachment[];
@@ -1160,7 +1172,7 @@ function PieceView(props: {
   labelsEl: SVGGElement | null;
   topEl: SVGGElement | null;
 }) {
-  const { geo, layout, labelsEl, topEl, entry, k, selected, selPoint, multiIds, symmetry, showMeasure, showStitch, units, tool, attachments, selAttachment, pleats, selPleat, ghosts, runs, starts, dropTarget, pickSeg, picking } = props;
+  const { geo, layout, labelsEl, topEl, entry, k, selected, selPoint, multiIds, symmetry, showMeasure, showStitch, showConstruction, stitches, units, tool, attachments, selAttachment, pleats, selPleat, ghosts, runs, starts, dropTarget, pickSeg, picking } = props;
   const p = entry.piece;
   const inst = entry.inst;
   const px = (n: number) => n / k;
@@ -1267,6 +1279,12 @@ function PieceView(props: {
       <path d={geo.d} fill="var(--piece-sheen)" pointerEvents="none" />
       <BandStripes piece={p} d={geo.d} id={`${p.id}-${inst}`} />
       {viewFace === 'inside' && <InsideDecor entry={entry} geo={geo} k={k} style={garment} ownInside={insideOwn} />}
+      {/* stitching: design topstitch always, construction stitching when the View menu asks for it */}
+      {(stitches ?? []).filter((L) => L.look && L.face === (viewFace === 'inside' ? 'inside' : 'outside') && (L.instance === undefined || entry.copies !== 2 || L.instance === inst) && (showConstruction || L.spec?.purpose === 'design')).map((L, i) => (
+        <path key={i} d={`M${L.points.map((q) => `${q.x} ${q.y}`).join(' L')}`} fill="none" pointerEvents="none"
+          stroke={L.color === 'match' ? 'var(--dim-line)' : L.color} strokeOpacity={L.spec?.purpose === 'design' ? 0.9 : 0.5} strokeWidth={px(L.spec?.purpose === 'design' ? 1.1 : 0.8)}
+          strokeDasharray={L.look === 'lock' || L.look === 'dot' || L.look === 'tack' ? `${px(2.5)} ${px(1)}` : L.look === 'chain' || L.look === 'zig' ? `${px(1.5)} ${px(1.5)}` : L.look === 'satin' ? undefined : `${px(5)} ${px(2)}`} />
+      ))}
       {showStitch && <path d={geo.cut} fill="none" stroke="var(--cut-line)" strokeWidth={px(1)} pointerEvents="none" />}
       {/* the editable outline is the sewing line (finished size); the outer line is the cut line with seam allowance */}
       <path d={geo.d} fill="none" stroke={selected ? 'var(--accent)' : 'var(--outline)'} strokeWidth={px(selected ? 2 : 1.4)} strokeDasharray={showStitch ? `${px(6)} ${px(3)}` : undefined} pointerEvents="none" />

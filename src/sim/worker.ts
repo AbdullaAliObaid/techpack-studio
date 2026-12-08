@@ -8,6 +8,7 @@ import { calibratedField } from '../three/bodyField';
 import { meshField, PosedCollider } from '../three/mesher';
 import { bodyFrame, type BodyFrame } from '../three/body';
 import { buildDetails, detailTransfers } from './details';
+import { buildStitches, mergeStitches, stitchTransfers } from './detailsStitch';
 import { buildAttachmentDetails, outwardSignsHosted } from './detailsAttach';
 import { buildHardware, hardwareTransfers } from './detailsHardware';
 import type { Attachment } from '../data/edits';
@@ -65,6 +66,7 @@ type BuildMsg =
   | { type: 'mode'; mode: Mode }
   /** stitching and trims of the attachments; in an outfit, projectId says which garment's they are */
   | { type: 'attachments'; attachments: Attachment[]; projectId?: string }
+  | { type: 'stitches'; stitches?: Edits['stitches']; projectId?: string }
   | { type: 'pose'; pose: CustomPose }
   /**
    * An outfit: every garment (its own pieces, fabrics, edits) in one simulation on the outfit body (src/sim/outfit.ts).
@@ -129,6 +131,21 @@ function postAttachDetails(force = true) {
     (self as unknown as Worker).postMessage(hw, hardwareTransfers(hw));
   } catch (err) {
     console.warn('hardware failed', err);
+  }
+}
+
+/** the designer's stitch changes by project (undefined: the one open garment); a rebuild of the cloth keeps them */
+const stitchStore = new Map<string | undefined, Edits['stitches']>();
+
+/** the seam, hem and topstitch stitching on the cloth (src/sim/detailsStitch.ts), in an outfit per garment */
+function postStitches() {
+  if (!G) return;
+  try {
+    const O = outfitOf(G);
+    const msg = O ? mergeStitches(O.garments.map((g) => buildStitches(g.own, g.style as Parameters<typeof buildStitches>[1])), O.garments.map((g) => g.start), O.sim.n) : buildStitches(G, G.style);
+    (self as unknown as Worker).postMessage(msg, stitchTransfers(msg));
+  } catch (err) {
+    console.warn('stitches failed', err);
   }
 }
 
@@ -292,6 +309,16 @@ async function handle(m: BuildMsg) {
     if (G && !floating && G.sim.sleeping) { G.sim.sleeping = false; if (timer) clearTimeout(timer); loop(gen); }
     return;
   }
+  if (m.type === 'stitches') {
+    // the designer changed a stitch: only the stitching is made again, the cloth keeps draping
+    stitchStore.set(m.projectId, m.stitches);
+    const set = (g: Garment3D) => { g.edits = { ...g.edits, stitches: m.stitches }; };
+    const O = outfitOf(G);
+    if (G && O) O.garments.forEach((g) => { if (m.projectId === undefined || g.projectId === m.projectId) set(g.own); });
+    else if (G) set(G);
+    postStitches();
+    return;
+  }
   if (m.type === 'attachments') {
     if (m.projectId !== undefined && outfitOf(G)) outfitAttachments.set(m.projectId, m.attachments);
     else attachments = m.attachments;
@@ -444,5 +471,7 @@ async function handle(m: BuildMsg) {
     console.warn('details failed', err);
   }
   postAttachDetails();
+  if (G && !outfitOf(G) && stitchStore.has(undefined)) G.edits = { ...G.edits, stitches: stitchStore.get(undefined) };
+  postStitches();
   loop(gen);
 }

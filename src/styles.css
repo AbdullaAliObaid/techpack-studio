@@ -1996,6 +1996,24 @@ body.band-freehand .editor-svg [data-kind="edge"], body.band-freehand .editor-sv
 .boundary { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; padding: 24px; margin: auto; max-width: 360px; color: var(--label); }
 .boundary span { color: var(--text-2); font-size: 14px; }
 
+/* stitching in the Seams workspace */
+.st-pick { all: unset; box-sizing: border-box; display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 0 4px; cursor: pointer; border-radius: 8px; }
+.st-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.st-item { padding: 0; }
+.st-tag { flex: none; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 600; background: var(--fill); color: var(--text-2); }
+.st-tag.design { background: color-mix(in oklch, var(--orange) 18%, transparent); color: var(--orange-text); }
+.st-card h3 { margin: 0 0 4px; }
+.st-diagram { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0; }
+.st-face { margin: 0; }
+.st-face figcaption { font-size: 11px; color: var(--text-2); text-align: center; padding-top: 2px; }
+.st-face svg { width: 100%; height: auto; display: block; }
+.st-cloth { fill: var(--fill); }
+.st-none { fill: var(--label-3); font-size: 9px; }
+.st-thread { stroke: var(--label); stroke-width: 1.4; stroke-linecap: round; fill: var(--label); }
+.st-thread path, .st-thread line { fill: none; }
+.st-thread.faint { opacity: 0.45; }
+.st-band { fill: var(--fill); stroke: none; }
+
 
 /* ---------- Marketplace and shared projects ---------- */
 .mk-layer { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg-grouped); height: 100vh; height: 100dvh; animation: mk-in 220ms ease-out; }
