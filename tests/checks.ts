@@ -127,4 +127,11 @@ const doc = await buildTechPack({ ...j, edits: e3 }, 'cm', null);
 const txt = Array.from({ length: doc.getNumberOfPages() }, (_, i) => doc.internal.pages[i + 1].join(' ')).join(' ');
 ok('PDF has the production checks page with the decision', /Production checks/.test(txt) && /bar tacked/.test(txt));
 
+// a new project of any style opens with nothing to confirm (beginner friendly)
+{
+  const { CATALOG } = await import('../src/data/catalog');
+  const open = CATALOG.filter((c) => { const p = freshProject(c.id as never, 'x'); return openChecks(productionChecks(p.pieces, p.edits)) > 0; }).map((c) => c.id);
+  ok(`fresh projects have no open production checks${open.length ? ': ' + open.join(', ') : ''}`, open.length === 0);
+}
+
 if (fails) { console.log(`\n${fails} FAILED`); process.exit(1); }

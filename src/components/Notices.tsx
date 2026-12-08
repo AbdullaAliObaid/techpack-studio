@@ -14,13 +14,8 @@ export default function Notices() {
   const first = useStore((s) => s.notices[0]);
   const [phase, setPhase] = useState<Phase>('rise');
   const [shown, setShown] = useState<Notice | undefined>(first);
-  // the factory needs an answer (eg the wash sequence for leather with cotton or denim): say so as soon as it applies
-  const project = useStore((s) => s.project);
-  useEffect(() => {
-    const c = productionChecks(project.pieces, project.edits).find((x) => !x.resolved && x.level === 'confirm');
-    const key = `${project.id}:${c?.id}`;
-    if (c && !told.current.has(key)) { told.current.add(key); notify({ id: `check-${c.id}`, title: c.title, body: 'The factory needs an answer before it can make this. Open the Tech pack tab, Production checks, and choose one. It prints in the tech pack.', tone: 'warn', action: { label: 'Open Tech pack', run: () => useStore.getState().setWorkspace('techpack') } }); }
-  }, [project.id, project.pieces, project.edits]);
+  // production checks never pop up on their own: they wait quietly behind the Tech pack tab's badge and on its page,
+  // so a new person is not met with warnings
   const told = useRef(new Set<string>());
   const ok = useRef<HTMLButtonElement>(null);
   const kbd = useRef(false);

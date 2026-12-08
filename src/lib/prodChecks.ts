@@ -40,6 +40,7 @@ const FRAYS = new Set(['linen', 'voile', 'satin', 'silk-crepe', 'tweed', 'gabard
 const MATCHING = new Set(['stripe', 'pinstripe', 'breton', 'awning', 'gingham', 'check', 'plaid', 'tartan', 'windowpane', 'houndstooth', 'herringbone', 'chevron', 'grid']);
 const DIRECTIONAL = new Set(['floral', 'paisley', 'animal', 'camo', 'geo', 'star', 'custom', 'chevron', 'herringbone']);
 const INSIDE = new Set(['facing', 'pocketFacing', 'pocketBag', 'flyFacing', 'flyShield']);
+const KNIT_TRIMS = new Set(['neckband', 'cuff', 'strap', 'waistband', 'rib', 'hem-band', 'collar']);
 const METAL_TYPES = new Set(['rivet', 'eyelet', 'stud', 'snap', 'button', 'zipper']);
 
 export const WASH_SEQUENCE_TEXT: Record<WashSequence, string> = {
@@ -68,11 +69,14 @@ export function productionChecks(pieces: Piece[], edits?: Edits): ProductionChec
   const hostFab = (a: Attachment) => pid(a.pieceId)?.fabric.id;
   const trimName = (a: Attachment) => `${a.name || a.kind} on ${pname(a.pieceId)}`;
   const cloth = (a: Attachment) => ['pocket', 'patch', 'applique', 'strap', 'label'].includes(a.kind) && !a.builtin;
-  const metal = (a: Attachment) => a.kind === 'hardware' && !a.buttonhole && a.hardware && METAL_TYPES.has(a.hardware.type);
-  const add = (c: Omit<ProductionCheck, 'resolved' | 'choice' | 'answer' | 'level'> & { level?: 'confirm' | 'advice' }, valueOverride?: string) => {
-    const v = valueOverride ?? edits?.checkChoices?.[c.id];
+  // plastic (black or white finish) buttons and snaps are not metal
+  const metal = (a: Attachment) => a.kind === 'hardware' && !a.buttonhole && a.hardware && METAL_TYPES.has(a.hardware.type) && !(a.hardware.type !== 'rivet' && (a.hardware.finish === 'black' || a.hardware.finish === 'white'));
+  // standard: the usual factory answer when the check only comes from how the style is built (a polo's knit placket
+  // buttonholes), so a fresh project never opens with questions; the person can still change it
+  const add = (c: Omit<ProductionCheck, 'resolved' | 'choice' | 'answer' | 'level'> & { level?: 'confirm' | 'advice' }, valueOverride?: string, standard?: string) => {
+    const v = valueOverride ?? edits?.checkChoices?.[c.id] ?? standard;
     const ch = c.choices.find((x) => x.id === v);
-    out.push({ level: 'confirm', ...c, resolved: !!ch, ...(ch ? { choice: ch.id, answer: ch.text } : {}) });
+    out.push({ level: 'confirm', ...c, resolved: !!ch, ...(ch ? { choice: ch.id, answer: ch.text + (v === standard && !edits?.checkChoices?.[c.id] && valueOverride === undefined ? ' (standard for this style)' : '') } : {}) });
   };
 
   const ids: string[] = [];
@@ -137,7 +141,7 @@ export function productionChecks(pieces: Piece[], edits?: Edits): ProductionChec
 
   // ---- colours that may bleed ----
   const vis = pieces.filter((p) => !INSIDE.has(p.role));
-  const shades = vis.filter((p) => !GENUINE_LEATHER.has(p.fabric.id) && p.fabric.id !== 'faux-leather').map((p) => ({ p, l: lum(fabricHex(p.fabric)) }));
+  const shades = vis.filter((p) => !GENUINE_LEATHER.has(p.fabric.id) && p.fabric.id !== 'faux-leather' && p.role !== 'strap').map((p) => ({ p, l: lum(fabricHex(p.fabric)) }));
   const dark = shades.filter((s) => s.l < 0.28), light = shades.filter((s) => s.l > 0.72);
   if (dark.length && light.length) add({
     id: 'colour-bleed', title: 'Dark and light colours sewn together',
@@ -148,7 +152,8 @@ export function productionChecks(pieces: Piece[], edits?: Edits): ProductionChec
   });
 
   // ---- knit against woven, stretch against rigid ----
-  const knitP = vis.filter((p) => isKnit(p.fabric.id));
+  // rib trims and elastic straps are meant to stretch against a woven body: that is normal construction
+  const knitP = vis.filter((p) => isKnit(p.fabric.id) && !KNIT_TRIMS.has(p.role));
   const wovenP = vis.filter((p) => !isKnit(p.fabric.id) && fab(p.fabric.id).stretch < 0.1 && !GENUINE_LEATHER.has(p.fabric.id));
   if (knitP.length && wovenP.length) add({
     id: 'knit-woven', title: 'Knit sewn to woven cloth',
@@ -243,7 +248,7 @@ export function productionChecks(pieces: Piece[], edits?: Edits): ProductionChec
     why: 'Knit stretches and curls, so an unsupported buttonhole gapes, stretches out and loses the button.',
     where: uniq(holes.map(trimName)),
     choices: [C('stabiliser', 'Fusible stabiliser', 'A fusible stabiliser or woven tape backs the placket where buttonholes go.'), C('tape', 'Placket tape', 'A tape is sewn along the placket under the buttonholes, and the holes are bar tacked.')],
-  });
+  }, undefined, holes.every((a) => a.builtin) ? 'stabiliser' : undefined);
 
   // ---- hardware ----
   const lightHw = att.filter((a) => metal(a) && a.hardware!.type !== 'zipper' && hostFab(a) && fab(hostFab(a)!).gsm < 200);
