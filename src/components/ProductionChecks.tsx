@@ -4,6 +4,8 @@ import { useMemo } from 'react';
 import { useStore, usePick } from '../store';
 import { productionChecks, openChecks, type ProductionCheck } from '../lib/specs';
 import Icon from './Icon';
+import { CheckArt } from './checkArt';
+import { rootPiece } from './editHelpers';
 
 export function useChecks() {
   const project = useStore((s) => s.project);
@@ -11,10 +13,25 @@ export function useChecks() {
   return { checks, open: openChecks(checks) };
 }
 
+/** pieces a check's "applies to" list names: pieces by name, trims by the piece they sit on */
+function wherePieces(where: string[]): string[] {
+  const { project } = useStore.getState();
+  const atts = project.edits?.attachments ?? [];
+  const out = new Set<string>();
+  for (const w of where) {
+    for (const p of project.pieces) if (w === p.name || w.endsWith(` on ${p.name}`)) out.add(p.id);
+    const a = atts.find((q) => q.name === w);
+    if (a) out.add(rootPiece(atts, a));
+  }
+  return [...out];
+}
+
 /** Choices stacked, each with its full label and what it means. Never truncated. */
 export function CheckCard({ c }: { c: ProductionCheck }) {
   const { setWashSequence, setCheckChoice } = usePick('setWashSequence', 'setCheckChoice');
   const pick = (id: string) => (c.id === 'leather-wash' ? setWashSequence(id as never) : setCheckChoice(c.id, id));
+  const show = (o: ProductionCheck['choices'][number]) => useStore.setState({ hlPieces: wherePieces(c.where), checkPreview: { checkId: c.id, choiceId: o.id, title: c.title, label: o.label, text: o.text, where: c.where } });
+  const hide = () => useStore.setState((s) => (s.checkPreview?.checkId === c.id ? { hlPieces: [], checkPreview: null } : {}));
   const state = c.resolved ? 'done' : c.level === 'confirm' ? 'open' : 'advice';
   return (
     <article className={`prod-check ${state}`} aria-labelledby={`pc-${c.id}`}>
@@ -28,7 +45,8 @@ export function CheckCard({ c }: { c: ProductionCheck }) {
       {c.where.length > 0 && <p className="pc-where"><b>Applies to.</b> {c.where.join(', ')}</p>}
       <div className="pc-opts" role="radiogroup" aria-label={c.title}>
         {c.choices.map((o) => (
-          <button key={o.id} type="button" role="radio" aria-checked={c.choice === o.id} className={`pc-opt ${c.choice === o.id ? 'on' : ''}`} onClick={() => pick(o.id)}>
+          <button key={o.id} type="button" role="radio" aria-checked={c.choice === o.id} className={`pc-opt ${c.choice === o.id ? 'on' : ''}`} onClick={() => pick(o.id)}
+            onPointerEnter={() => show(o)} onPointerLeave={hide} onFocus={() => show(o)} onBlur={hide}>
             <span className="pc-radio" aria-hidden="true" />
             <span><b>{o.label}</b><small>{o.text}</small></span>
           </button>
@@ -62,5 +80,22 @@ export function CheckSummary({ onJump }: { onJump?: () => void }) {
         {checks.map((c) => <li key={c.id} className={c.resolved ? 'done' : c.level === 'confirm' ? 'open' : 'advice'}>{c.resolved ? 'Decided' : c.level === 'confirm' ? 'To confirm' : 'Suggested'}: {c.title}</li>)}
       </ul>
     </div>
+  );
+}
+
+/** Floating card over the 3D view: a picture of the option being hovered or focused, and where it applies (those pieces are lit on the garment). */
+export function CheckPreview() {
+  const p = useStore((s) => s.checkPreview);
+  if (!p) return null;
+  return (
+    <aside className="check-preview" aria-hidden="true">
+      <CheckArt checkId={p.checkId} choiceId={p.choiceId} where={p.where.length > 0} />
+      <div className="cp-words">
+        <span className="mat-kicker">{p.title}</span>
+        <b>{p.label}</b>
+        <p>{p.text}</p>
+        {p.where.length > 0 && <small>Lit on the garment: {p.where.join(', ')}</small>}
+      </div>
+    </aside>
   );
 }

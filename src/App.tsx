@@ -115,6 +115,10 @@ export default function App() {
       } else if (mod && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         st.redo();
+      } else if (mod && e.key.toLowerCase() === 'a' && st.workspace === 'fabric' && st.tool === 'select') {
+        // Fabric: every piece, so one choice dresses the whole garment
+        e.preventDefault();
+        st.setSelPieces(st.project.pieces.map((q) => q.id));
       } else if (mod && e.key.toLowerCase() === 'a' && st.tool === 'select' && st.selPiece) {
         // select every point of the selected piece
         const pc = st.project.pieces.find((q) => q.id === st.selPiece);
