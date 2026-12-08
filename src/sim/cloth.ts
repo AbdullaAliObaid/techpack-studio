@@ -509,9 +509,15 @@ export class ClothSim {
    * selfRadius + skin then, so it is listed. A point that moved further (a mover) is looked up on its own in the
    * build's hash (its partners that stayed are within selfRadius + skin / 2 of it there), and the movers against each
    * other. So every pair closer than selfRadius is found, as a fresh search would. The list is built again when too
-   * many points moved.
+   * many points moved. It finds the same pairs as a fresh search but pushes them apart in another order, which can
+   * tip a single garment's drape the other way where it is on a knife edge: singles keep the fresh search (selfSearch).
    */
   private selfCollide() {
+    if (this.garmentOf) this.selfCollideList(); else this.selfSearch();
+  }
+
+  /** selfCollide for an outfit: the pair list (see selfCollide) */
+  private selfCollideList() {
     const r = this.selfRadius, r2 = r * r;
     const cr = Math.min(r, this.crossRadius), cr2 = cr * cr;
     const skin = SELF_SKIN * r;
@@ -552,6 +558,70 @@ export class ClothSim {
       if (ex * ex + ey * ey + ez * ez >= r2) continue;
       const rl = this.rule(i, j, skip2);
       if (rl >= 0) this.selfPair(i, j, rl, r2, r, cr2, cr);
+    }
+  }
+
+  /**
+   * selfCollide for a single garment: a fresh search every pass, the pairs pushed apart in the order the search finds
+   * them. A single garment's drape depends on that order (a popped polo collar's tips land on one side or the other
+   * of the placket), so it is kept exactly as it was and only its buffers are reused; the pair list (selfCollideList)
+   * pays for itself on outfits, where garments sleep by shape anyway.
+   */
+  private selfSearch() {
+    const { pos, n, panelOf, uv, seamGroup, invMass, garmentOf } = this;
+    const r = this.selfRadius, r2 = r * r, skip2 = (r * 4) ** 2;
+    const cr = Math.min(r, this.crossRadius), cr2 = cr * cr;
+    const T = 1 << 15;
+    if (this.hashStart.length !== T + 1) { this.hashStart = new Int32Array(T + 1); this.hashFill = new Int32Array(T); }
+    if (this.hashItems.length !== n) {
+      this.hashItems = new Int32Array(n); this.hashKey = new Int32Array(n); this.hashCell = new Int32Array(n * 3);
+      this.mover = new Uint8Array(n); this.movers = new Int32Array(n);
+    }
+    const start = this.hashStart.fill(0), items = this.hashItems;
+    const key = (x: number, y: number, z: number) => ((Math.floor(x / r) * 92837111) ^ (Math.floor(y / r) * 689287499) ^ (Math.floor(z / r) * 283923481)) & (T - 1);
+    const keys = this.hashKey;
+    for (let i = 0; i < n; i++) { keys[i] = key(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); start[keys[i]]++; }
+    let acc = 0;
+    for (let c = 0; c <= T; c++) { const v = start[c]; start[c] = acc; acc += c < T ? v : 0; }
+    start[T] = n;
+    const fill = this.hashFill.fill(0);
+    for (let i = 0; i < n; i++) items[start[keys[i]] + fill[keys[i]]++] = i;
+    for (let i = 0; i < n; i++) {
+      const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+      const cx = Math.floor(x / r), cy = Math.floor(y / r), cz = Math.floor(z / r);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+        const h = (((cx + dx) * 92837111) ^ ((cy + dy) * 689287499) ^ ((cz + dz) * 283923481)) & (T - 1);
+        const end = h + 1 < T ? start[h + 1] : n;
+        for (let q = start[h]; q < end; q++) {
+          const j = items[q];
+          if (j <= i) continue;
+          const ex = pos[j * 3] - x, ey = pos[j * 3 + 1] - y, ez = pos[j * 3 + 2] - z;
+          const d2 = ex * ex + ey * ey + ez * ez;
+          if (d2 >= r2 || d2 < 1e-10) continue;
+          if (garmentOf && garmentOf[i] !== garmentOf[j]) {
+            // two garments of an outfit: the layer contacts keep them on the right side, this only keeps points apart
+            if (d2 >= cr2) continue;
+            const d = Math.sqrt(d2), w = invMass[i] + invMass[j];
+            if (!w) continue;
+            const c = (cr - d) / d / w;
+            pos[i * 3] -= ex * c * invMass[i]; pos[i * 3 + 1] -= ey * c * invMass[i]; pos[i * 3 + 2] -= ez * c * invMass[i];
+            pos[j * 3] += ex * c * invMass[j]; pos[j * 3 + 1] += ey * c * invMass[j]; pos[j * 3 + 2] += ez * c * invMass[j];
+            continue;
+          }
+          if (seamGroup && seamGroup[i] === seamGroup[j]) continue;
+          if (this.nearSeam && this.nearSeam[i] && this.nearSeam[j] && panelOf && panelOf[i] !== panelOf[j]) continue; // the two sides of a seam
+          if (this.skipPanel && panelOf && (this.skipPanel[i] === panelOf[j] || this.skipPanel[j] === panelOf[i])) continue; // attachment on its host
+          if (panelOf && uv && panelOf[i] === panelOf[j]) {
+            const du = uv[i * 2] - uv[j * 2], dv = uv[i * 2 + 1] - uv[j * 2 + 1];
+            if (du * du + dv * dv < skip2) continue; // neighbours on the same piece
+          }
+          const d = Math.sqrt(d2), w = invMass[i] + invMass[j];
+          if (!w) continue; // both held in place (an outfit garment waiting to be dressed)
+          const c = (r - d) / d / w;
+          pos[i * 3] -= ex * c * invMass[i]; pos[i * 3 + 1] -= ey * c * invMass[i]; pos[i * 3 + 2] -= ez * c * invMass[i];
+          pos[j * 3] += ex * c * invMass[j]; pos[j * 3 + 1] += ey * c * invMass[j]; pos[j * 3 + 2] += ez * c * invMass[j];
+        }
+      }
     }
   }
 
