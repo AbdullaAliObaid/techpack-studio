@@ -12,8 +12,12 @@
 //      lies over (inner layers dress first, the outer ones go on over them)
 //   5. every frame each outer garment point near an inner garment is bound to the inner triangle under it and kept
 //      OUTFIT_GAP on its outer side, with friction (ClothSim.contactIdx). The push is shared by mass between the point
-//      and the triangle, so both layers give way. Points of different garments also keep ClothSim.crossRadius apart
-//      in the self collision hash. Garments that never come close (a hat) just coexist.
+//      and the triangle, so both layers give way. A point keeps the triangle it was bound to while it still lies over
+//      it (warm start), and binds to the nearest layer under it first (a jacket to the shirt, the tee under that only
+//      where the shirt is not). Points of different garments also keep ClothSim.crossRadius apart in the self
+//      collision hash. Garments that never come close (a hat) just coexist.
+//   6. the outfit sleeps once its shape stops changing (ClothSim.settleWindow): pressed layers shiver in place too
+//      much for the speed test singles sleep by.
 
 import type { Project } from '../store';
 import { migrateGarment, styleById, type Category } from '../data/catalog';
@@ -21,6 +25,7 @@ import { EMPTY_EDITS } from '../data/edits';
 import { bodyFrame, type Body } from '../three/body';
 import { BodyCollider } from './collider';
 import { ClothSim } from './cloth';
+import { cullFor } from './cull';
 import { assemble, carryWithHead, contactCollider, displayPositions, warmStart, type BodyLike, type Garment3D, type PanelInst } from './setup';
 import type { DetailsMsg } from './details';
 import type { AttachDetailsMsg } from './detailsAttach';
@@ -30,6 +35,10 @@ import type { HardwareMsg } from './detailsHardware';
 export const OUTFIT_GAP = 0.3;
 /** how far from a garment surface another garment's point is bound to it (cm) */
 const REACH = 2.0;
+/** warm started contacts: a new triangle has to be this much nearer than the last one to take the point over (cm) */
+const HYST = 0.15;
+/** within this of its last triangles (cm) a point keeps them without a search, every other rebind */
+const FAST = 0.8;
 /** start shape: each layer a garment lies over pushes it this much further off the skin (cm) */
 const LAYER_STEP = 0.9;
 /** passes of the display layering (displayOutfit) */
@@ -173,10 +182,13 @@ export function assembleOutfit(items: OutfitInput[], body: Body, collider?: Clot
   sim.sewFrames = sewFrames || Math.max(...built.map((b) => b.G.sim.sewFrames));
   sim.panelOf = panelOf; sim.uv = uv; sim.seamGroup = group; sim.nearSeam = nearSeam;
   sim.selfRadius = selfRadius; sim.garmentOf = garmentOf; sim.crossRadius = OUTFIT_GAP;
+  // layers pressed together shiver in place and never get under the speed limit for sleeping: sleep by shape
+  sim.settleWindow = 10;
   sim.sewRise = Math.max(...built.map((b) => b.G.sim.sewRise));
   if (layerIdx.length) { sim.layerIdx = layerIdx; sim.layerW = layerW; if (anySkip) sim.skipPanel = skipPanel; }
   // lined pieces keep their added thickness off the body in an outfit too
   sim.collider = thick.some((t) => t > 0) ? contactCollider(contact, col, thick) : contactCollider(contact, col);
+  sim.cull = cullFor(col, n, contact, thick);
 
   // ---- start shapes: outer garments go on over the inner ones ----
   const t0 = col.thickness;
@@ -269,7 +281,7 @@ function contactBinder(O: Outfit3D, f: ReturnType<typeof bodyFrame>, active: (k:
   /** per triangle, refreshed with the grid: unit normal turned outward (n), first corner (p0), edges u v, and the 2x2 solve */
   const grids = S.map((s) => {
     const nt = s.tris.length / 3;
-    return { start: new Int32Array(T + 1), items: new Int32Array(nt), geo: new Float32Array(nt * 16) };
+    return { start: new Int32Array(T + 1), items: new Int32Array(nt), geo: new Float32Array(nt * 16), keys: new Int32Array(nt), fill: new Int32Array(T), prev: new Int32Array(sim.n * 2).fill(-1) };
   });
   const bbox = (g: OutfitGarment) => {
     const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
@@ -278,7 +290,7 @@ function contactBinder(O: Outfit3D, f: ReturnType<typeof bodyFrame>, active: (k:
   };
   const build = (gi: number) => {
     const s = S[gi], G = grids[gi], nt = s.tris.length / 3, geo = G.geo;
-    const keys = new Int32Array(nt);
+    const keys = G.keys;
     G.start.fill(0);
     for (let t = 0; t < nt; t++) {
       const i0 = s.tris[t * 3] * 3, i1 = s.tris[t * 3 + 1] * 3, i2 = s.tris[t * 3 + 2] * 3;
@@ -308,27 +320,57 @@ function contactBinder(O: Outfit3D, f: ReturnType<typeof bodyFrame>, active: (k:
     let acc = 0;
     for (let c = 0; c <= T; c++) { const v = G.start[c]; G.start[c] = acc; acc += c < T ? v : 0; }
     G.start[T] = nt;
-    const fill = new Int32Array(T);
+    const fill = G.fill.fill(0);
     for (let t = 0; t < nt; t++) G.items[G.start[keys[t]] + fill[keys[t]]++] = t;
   };
   let count = 0;
-  const push = (a: number, s: Surface, t: number, w0: number, w1: number, w2: number, sg: number) => {
+  const push = (a: number, s: Surface, t: number, w0: number, w1: number, w2: number, sg: number, gap: number) => {
     if ((count + 1) * 4 > idx.length) { const i2 = new Int32Array(idx.length * 2); i2.set(idx); idx = i2; const w2b = new Float32Array(w.length * 2); w2b.set(w); w = w2b; }
     idx[count * 4] = a; idx[count * 4 + 1] = s.tris[t * 3]; idx[count * 4 + 2] = s.tris[t * 3 + 1]; idx[count * 4 + 3] = s.tris[t * 3 + 2];
-    w[count * 5] = w0; w[count * 5 + 1] = w1; w[count * 5 + 2] = w2; w[count * 5 + 3] = OUTFIT_GAP; w[count * 5 + 4] = sg;
+    w[count * 5] = w0; w[count * 5 + 1] = w1; w[count * 5 + 2] = w2; w[count * 5 + 3] = gap; w[count * 5 + 4] = sg;
     count++;
   };
-  /** bind particle a to the nearest triangle of surface gi (parts allowed by `ok`), on its outward (+1) or inward (-1) side */
-  const bind = (a: number, gi: number, side: number, ok: (part: number) => boolean) => {
-    const s = S[gi], G = grids[gi], geo = G.geo;
+  /**
+   * bind particle a to the nearest triangle of surface gi on its outward (+1) or inward (-1) side: with split, the
+   * nearest of each part (torso, then sleeve), else the nearest of any part
+   */
+  const bind = (a: number, gi: number, side: number, split: boolean, gap = OUTFIT_GAP) => {
+    const s = S[gi], G = grids[gi], geo = G.geo, part = s.part, prev = G.prev;
     const x = pos[a * 3], y = pos[a * 3 + 1], z = pos[a * 3 + 2];
     const cx = cell(x), cy = cell(y), cz = cell(z);
-    let best = REACH, bt = -1, bw0 = 0, bw1 = 0, bw2 = 0, bs = 0;
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+    // per part: best distance, triangle, weights, sign (part 0 also holds "any part" when not split)
+    let best0 = REACH, bt0 = -1, a0 = 0, a1 = 0, a2 = 0, bs0 = 0;
+    let best1 = REACH, bt1 = -1, c0w = 0, c1w = 0, c2w = 0, bs1 = 0;
+    // warm start: the triangle each part was bound to last time keeps the point while it still lies over it and no
+    // other triangle is nearer by HYST (near a seam or a crease the nearest triangle flipped from one rebind to the
+    // next, and the point with it)
+    let warm = 0, had = 0;
+    for (let p = 0; p < (split ? 2 : 1); p++) {
+      const t = prev[a * 2 + p];
+      if (t < 0) continue;
+      had++;
+      const o = t * 16;
+      if (!geo[o + 15]) continue;
+      const px = x - geo[o + 3], py = y - geo[o + 4], pz = z - geo[o + 5];
+      const d = px * geo[o] + py * geo[o + 1] + pz * geo[o + 2];
+      if (Math.abs(d) >= REACH) continue;
+      const qu = px * geo[o + 6] + py * geo[o + 7] + pz * geo[o + 8], qv = px * geo[o + 9] + py * geo[o + 10] + pz * geo[o + 11];
+      const b1 = geo[o + 14] * qu - geo[o + 13] * qv, b2 = geo[o + 12] * qv - geo[o + 13] * qu, b0 = 1 - b1 - b2;
+      if (b0 < -0.1 || b1 < -0.1 || b2 < -0.1) continue;
+      const k0 = Math.max(0, b0), k1 = Math.max(0, b1), k2 = Math.max(0, b2), cs = k0 + k1 + k2 || 1;
+      const kept = Math.max(0, Math.abs(d) - HYST);
+      if (p === 1) { best1 = kept; bt1 = t; bs1 = geo[o + 15]; c0w = k0 / cs; c1w = k1 / cs; c2w = k2 / cs; }
+      else { best0 = kept; bt0 = t; bs0 = geo[o + 15]; a0 = k0 / cs; a1 = k1 / cs; a2 = k2 / cs; }
+      if (Math.abs(d) < FAST) warm++;
+    }
+    // between full searches, a point held close over its triangles keeps them without a search
+    if (!(had && warm === had && !full)) for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
       const h = hkey(cx + dx, cy + dy, cz + dz);
       for (let q = G.start[h]; q < G.start[h + 1]; q++) {
         const t = G.items[q], o = t * 16;
-        if (!geo[o + 15] || !ok(s.part[t])) continue;
+        if (!geo[o + 15]) continue;
+        const arm = split && part[t] === PART_ARM;
+        const best = arm ? best1 : best0;
         const px = x - geo[o + 3], py = y - geo[o + 4], pz = z - geo[o + 5];
         const d = px * geo[o] + py * geo[o + 1] + pz * geo[o + 2];
         if (d >= best || -d >= best) continue;
@@ -336,22 +378,37 @@ function contactBinder(O: Outfit3D, f: ReturnType<typeof bodyFrame>, active: (k:
         const qu = px * geo[o + 6] + py * geo[o + 7] + pz * geo[o + 8], qv = px * geo[o + 9] + py * geo[o + 10] + pz * geo[o + 11];
         const b1 = geo[o + 14] * qu - geo[o + 13] * qv, b2 = geo[o + 12] * qv - geo[o + 13] * qu, b0 = 1 - b1 - b2;
         if (b0 < -0.1 || b1 < -0.1 || b2 < -0.1) continue;
-        best = Math.abs(d); bt = t; bs = geo[o + 15];
-        const c0 = Math.max(0, b0), c1 = Math.max(0, b1), c2 = Math.max(0, b2), cs = c0 + c1 + c2 || 1;
-        bw0 = c0 / cs; bw1 = c1 / cs; bw2 = c2 / cs;
+        const k0 = Math.max(0, b0), k1 = Math.max(0, b1), k2 = Math.max(0, b2), cs = k0 + k1 + k2 || 1;
+        if (arm) { best1 = Math.abs(d); bt1 = t; bs1 = geo[o + 15]; c0w = k0 / cs; c1w = k1 / cs; c2w = k2 / cs; }
+        else { best0 = Math.abs(d); bt0 = t; bs0 = geo[o + 15]; a0 = k0 / cs; a1 = k1 / cs; a2 = k2 / cs; }
       }
     }
-    if (bt >= 0) push(a, s, bt, bw0, bw1, bw2, bs * side);
+    if (bt0 >= 0) push(a, s, bt0, a0, a1, a2, bs0 * side, gap);
+    if (bt1 >= 0) push(a, s, bt1, c0w, c1w, c2w, bs1 * side, gap);
+    prev[a * 2] = bt0; prev[a * 2 + 1] = bt1;
+    if (side > 0 && (bt0 >= 0 || bt1 >= 0)) bound[a] = 1;
   };
+  /** per particle: bound outside some garment in this rebind */
+  const bound = new Uint8Array(sim.n);
+  // pairs with a garment between them (a tee under a shirt under a jacket: tee and jacket): their outer points that lie
+  // over the garment between are kept OUTFIT_GAP off by that one already; holding them OUTFIT_GAP off the inner one as
+  // well made the layers fight where the stack is pressed thin (three layers boiled). So each outer garment binds to
+  // the nearest layer first; a deeper layer only keeps it from crossing (no gap) where it is over a nearer one.
+  const isPair = (i: number, j: number) => O.pairs.some(([a, b]) => a === i && b === j);
+  const order = O.pairs.map(([i, j]) => ({ i, j, skip: O.pairs.some(([a, m]) => a === i && m !== j && isPair(m, j)) }))
+    .sort((x, y) => x.j - y.j || O.garments[y.i].rank - O.garments[x.i].rank);
+  let calls = 0, full = true;
   return () => {
     count = 0;
+    full = (calls++ & 1) === 0;
     if (!O.pairs.length) { sim.contactCount = 0; return; }
     const boxes = O.garments.map(bbox);
     const used = new Set<number>();
     for (const [i, j] of O.pairs) { used.add(i); if (O.garments[i].category === 'tops' && O.garments[j].category === 'bottoms') used.add(j); }
     for (const g of used) build(g);
     const within = (b: number[], k: number) => pos[k * 3] > b[0] - REACH && pos[k * 3] < b[3] + REACH && pos[k * 3 + 1] > b[1] - REACH && pos[k * 3 + 1] < b[4] + REACH && pos[k * 3 + 2] > b[2] - REACH && pos[k * 3 + 2] < b[5] + REACH;
-    for (const [i, j] of O.pairs) {
+    bound.fill(0);
+    for (const { i, j, skip } of order) {
       const gi = O.garments[i], gj = O.garments[j];
       // a held top over a top would crush the one under it down its body; held bottoms over a tucked top only hold
       // the hem in at the hips, which is what tucking wants
@@ -361,15 +418,13 @@ function contactBinder(O: Outfit3D, f: ReturnType<typeof bodyFrame>, active: (k:
       const twoParts = gi.category === 'tops';
       for (let a = gj.start; a < gj.start + gj.count; a++) {
         if (O.contact![a] === 1 || !within(boxes[i], a)) continue;
-        if (!twoParts) { bind(a, i, 1, () => true); continue; }
-        bind(a, i, 1, (p) => p === PART_BODY);
-        bind(a, i, 1, (p) => p === PART_ARM);
+        bind(a, i, 1, twoParts, skip && bound[a] ? 0 : OUTFIT_GAP);
       }
       // a top tucked into bottoms: its body (not the sleeves) is also kept inside them, so the hem stays in the waistband
       if (gi.category === 'tops' && gj.category === 'bottoms') {
         for (let a = gi.start; a < gi.start + gi.count; a++) {
           if (O.contact![a] === 1 || S[i].vpart[a - gi.start] !== PART_BODY || !within(boxes[j], a)) continue;
-          bind(a, j, -1, () => true);
+          bind(a, j, -1, false);
         }
       }
     }

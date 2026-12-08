@@ -6,6 +6,22 @@
 //   bend:    the two vertices across each interior edge keep their flat distance (fabric stiffness)
 //   sew:     seam vertices on two pieces are pulled together (zero length), like CLO's sewing lines
 
+import type { ColliderCull } from './cull';
+
+/** settleWindow: mean move per window (cm) under which the cloth is still, or at most shivering in place */
+const SETTLE_STILL = 0.02, SETTLE_SHIVER = 0.12;
+
+/** selfCollide's pair list skin, as a share of selfRadius: pairs up to (1 + SELF_SKIN) selfRadius apart are listed */
+const SELF_SKIN = 1;
+
+/** the own cell, then the 13 neighbour cells after it (lexicographic): every adjacent pair of cells once */
+const HALF_STENCIL = (() => {
+  const o = [0, 0, 0];
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+    if (dx > 0 || (dx === 0 && (dy > 0 || (dy === 0 && dz > 0)))) o.push(dx, dy, dz);
+  }
+  return Int32Array.from(o);
+})();
 
 export interface ClothParams {
   sewCompliance: number;
@@ -45,6 +61,8 @@ export class ClothSim {
   maxCoord = 2000;
   recoveries = 0;
   private good: Float32Array | null = null;
+  /** skips body queries that can not hit (src/sim/cull.ts); set by setup / outfit next to the collider */
+  cull: ColliderCull | null = null;
   collider: { project(p: Float32Array, i: number, out: { nx: number; ny: number; nz: number; depth: number; vx?: number; vy?: number; vz?: number }): boolean } | null = null;
   // self collision
   selfRadius = 0;
@@ -63,6 +81,18 @@ export class ClothSim {
   layerW: Float32Array | null = null;
   private hashStart = new Int32Array(0);
   private hashItems = new Int32Array(0);
+  private hashFill = new Int32Array(0);
+  private hashKey = new Int32Array(0);
+  private hashCell = new Int32Array(0);
+  /** per constraint compliance / h^2 for the current substep length (worked out once per comp array: give sim.comp a
+   *  new array to change compliances) */
+  private alpha = new Float64Array(0);
+  private alphaH2 = 0;
+  private alphaComp: Float32Array | null = null;
+  /** strain limiting: when each particle was last moved and each edge last looked at (one running clock) */
+  private moved = new Float64Array(0);
+  private seen = new Float64Array(0);
+  private clock = 0;
   params: ClothParams;
   sleeping = false;
   /** keep simulating (body is moving) */
@@ -161,6 +191,14 @@ export class ClothSim {
     if (!this.good) this.good = pos.slice();
     if (this.frameHook) this.frameHook();
     const carryD = this.carry.length && this.carrySource ? (this.carryD ??= new Float32Array(n * 3)) : null;
+    // compliance over the substep squared, per constraint (the same every substep)
+    const nc = ca.length, maxMove = this.maxMove;
+    if (this.alpha.length !== nc || this.alphaH2 !== h2 || this.alphaComp !== comp) {
+      this.alpha = new Float64Array(nc);
+      for (let c = 0; c < nc; c++) this.alpha[c] = comp[c] / h2;
+      this.alphaH2 = h2; this.alphaComp = comp;
+    }
+    const alpha = this.alpha;
     for (let s = 0; s < this.substeps; s++) {
       if (this.substepHook) this.substepHook(s, this.substeps);
       for (let i = 0; i < n; i++) {
@@ -172,40 +210,59 @@ export class ClothSim {
       }
       if (carryD) this.carryStep(carryD);
       // one Gauss-Seidel pass over all constraints
-      for (let c = 0; c < ca.length; c++) {
-        const a = ca[c] * 3, b = cb[c] * 3;
-        const wa = invMass[ca[c]], wb = invMass[cb[c]];
+      for (let c = 0; c < nc; c++) {
+        const ia = ca[c], ib = cb[c], a = ia * 3, b = ib * 3;
+        const wa = invMass[ia], wb = invMass[ib];
         const w = wa + wb;
         if (!w) continue;
         const dx = pos[b] - pos[a], dy = pos[b + 1] - pos[a + 1], dz = pos[b + 2] - pos[a + 2];
         const L = Math.sqrt(dx * dx + dy * dy + dz * dz);
         const C = L - rest[c];
         if (L < 1e-7) continue;
-        let lam = -C / (w + comp[c] / h2);
-        if (lam > this.maxMove) lam = this.maxMove; else if (lam < -this.maxMove) lam = -this.maxMove;
+        let lam = -C / (w + alpha[c]);
+        if (lam > maxMove) lam = maxMove; else if (lam < -maxMove) lam = -maxMove;
         const ix = (dx / L) * lam, iy = (dy / L) * lam, iz = (dz / L) * lam;
         pos[a] -= ix * wa; pos[a + 1] -= iy * wa; pos[a + 2] -= iz * wa;
         pos[b] += ix * wb; pos[b + 1] += iy * wb; pos[b + 2] += iz * wb;
       }
-      // strain limiting: fabric can only stretch so far, clamp edges past their limit
-      for (let it = 0; it < this.limitPasses; it++) {
-        const ms = this.maxStrain;
-        for (let c = 0; c < this.nStretch; c++) {
-          const a = ca[c] * 3, b = cb[c] * 3;
-          const dx = pos[b] - pos[a], dy = pos[b + 1] - pos[a + 1], dz = pos[b + 2] - pos[a + 2];
-          const L2 = dx * dx + dy * dy + dz * dz;
-          const Lmax = rest[c] * (1 + ms[c]);
-          if (L2 <= Lmax * Lmax) continue;
-          const L = Math.sqrt(L2);
-          const corr = (L - Lmax) / L / 2;
-          pos[a] += dx * corr; pos[a + 1] += dy * corr; pos[a + 2] += dz * corr;
-          pos[b] -= dx * corr; pos[b + 1] -= dy * corr; pos[b + 2] -= dz * corr;
+      // strain limiting: fabric can only stretch so far, clamp edges past their limit. After the first pass an edge is
+      // only looked at again if one of its ends was moved since it was last looked at (it can not be past its limit
+      // otherwise), which gives the same result for a fraction of the work.
+      {
+        const ms = this.maxStrain, ns = this.nStretch;
+        if (this.moved.length !== n) this.moved = new Float64Array(n);
+        if (this.seen.length !== ns) this.seen = new Float64Array(ns);
+        const moved = this.moved, seen = this.seen;
+        let clock = this.clock;
+        for (let it = 0; it < this.limitPasses; it++) {
+          let clamped = false;
+          for (let c = 0; c < ns; c++) {
+            const ia = ca[c], ib = cb[c];
+            if (it > 0 && moved[ia] <= seen[c] && moved[ib] <= seen[c]) continue;
+            seen[c] = ++clock;
+            const a = ia * 3, b = ib * 3;
+            const dx = pos[b] - pos[a], dy = pos[b + 1] - pos[a + 1], dz = pos[b + 2] - pos[a + 2];
+            const L2 = dx * dx + dy * dy + dz * dz;
+            const Lmax = rest[c] * (1 + ms[c]);
+            if (L2 <= Lmax * Lmax) continue;
+            const L = Math.sqrt(L2);
+            const corr = (L - Lmax) / L / 2;
+            pos[a] += dx * corr; pos[a + 1] += dy * corr; pos[a + 2] += dz * corr;
+            pos[b] -= dx * corr; pos[b + 1] -= dy * corr; pos[b + 2] -= dz * corr;
+            moved[ia] = moved[ib] = ++clock;
+            clamped = true;
+          }
+          // nothing past its limit: the next passes would not change anything either
+          if (!clamped) break;
         }
+        this.clock = clock;
       }
       if (this.selfRadius > 0 && (s & 1) === 1) this.selfCollide();
       if (this.contactCount) this.contacts(sewing ? 0.6 : 0.15);
       // body collision with friction
       if (this.collider) {
+        const cull = this.cull;
+        if (cull) cull.begin();
         for (let i = 0; i < n; i++) {
           const j = i * 3;
           if (pos[j + 1] < 0.3) {
@@ -214,7 +271,11 @@ export class ClothSim {
             pos[j] = prev[j] + (pos[j] - prev[j]) * 0.2;
             pos[j + 2] = prev[j + 2] + (pos[j + 2] - prev[j + 2]) * 0.2;
           }
-          if (this.collider.project(pos, j, nrm)) {
+          // a point that can not reach the skin this substep skips its query (exact, see src/sim/cull.ts)
+          if (cull && cull.skip(pos, i)) continue;
+          const hit = this.collider.project(pos, j, nrm);
+          if (cull) cull.after(pos, i, hit);
+          if (hit) {
             // slide relative to the skin underneath (the body may be moving)
             const mx = pos[j] - prev[j] - (nrm.vx ?? 0), my = pos[j + 1] - prev[j + 1] - (nrm.vy ?? 0), mz = pos[j + 2] - prev[j + 2] - (nrm.vz ?? 0);
             const dn = mx * nrm.nx + my * nrm.ny + mz * nrm.nz;
@@ -269,26 +330,261 @@ export class ClothSim {
       maxV = 0;
     }
     if (!this.awake && this.frames > this.sewFrames + 60 && maxV < 1.5) this.sleeping = true;
+    if (this.settleWindow && !this.awake && !this.sleeping) this.settleCheck();
     if (!this.awake && this.frames > this.sewFrames + 330) this.sleeping = true;
     return maxV;
   }
 
-  /** Keep cloth layers from passing through each other: particles closer than selfRadius are pushed apart. */
+  /**
+   * Settled by its shape (outfits): every settleWindow frames, the mean distance the points moved over the last window
+   * (m1) and over the last three (m3). Layers pressed together never get their speeds under the sleep limit: points
+   * shiver in place by a fraction of a millimetre a frame while the drape no longer changes. The cloth sleeps once it
+   * is still (m1 under SETTLE_STILL) or only shivering (m1 under SETTLE_SHIVER and m3 not growing with time, which a
+   * garment still sliding would show).
+   */
+  settleWindow = 0;
+  private settleSnap: Float32Array[] = [];
+  private settleAt = 0;
+  private settleCheck() {
+    if (this.frames <= this.sewFrames + 30) { this.settleSnap.length = 0; this.settleAt = 0; return; }
+    if (++this.settleAt < this.settleWindow) return;
+    this.settleAt = 0;
+    const S = this.settleSnap, pos = this.pos, n = this.n;
+    const mean = (a: Float32Array) => { let s = 0; for (let i = 0; i < n * 3; i += 3) { const dx = pos[i] - a[i], dy = pos[i + 1] - a[i + 1], dz = pos[i + 2] - a[i + 2]; s += Math.sqrt(dx * dx + dy * dy + dz * dz); } return s / n; };
+    if (S.length === 3 && this.frames > this.sewFrames + 60) {
+      const m1 = mean(S[2]), m3 = mean(S[0]);
+      if (m1 < SETTLE_STILL || (m1 < SETTLE_SHIVER && m3 < 1.5 * m1)) this.sleeping = true;
+    }
+    // keep the last three snapshots (oldest first), reusing their arrays
+    const next = S.length === 3 ? S.shift()! : new Float32Array(n * 3);
+    next.set(pos);
+    S.push(next);
+  }
+
+  /**
+   * Candidate pairs for selfCollide (a Verlet list): every pair of points within selfRadius + SELF_SKIN of each other
+   * when it was built that the rules let collide (not sewn together, not the two sides of a seam, not an attachment on
+   * its host, not neighbours on one piece). pairA / pairB, then pairX: 1 for points of two garments. selfRef: where
+   * the points were at the build. While no point has moved more than half the skin since, every pair now closer than
+   * selfRadius is in the list, so a pass over it finds the same pairs a fresh search would.
+   */
+  private pairA = new Int32Array(0);
+  private pairB = new Int32Array(0);
+  private pairX = new Uint8Array(0);
+  private pairN = 0;
+  private selfRef = new Float32Array(0);
+  private selfKey: unknown[] = [];
+  /** list builds and passes (for the benchmark) */
+  selfBuilds = 0;
+  selfPasses = 0;
+
+  /** points moved more than half the skin since the build (searched on their own each pass until the next build) */
+  private mover = new Uint8Array(0);
+  private movers = new Int32Array(0);
+  private moverN = 0;
+
+  /**
+   * Works out the movers; false when the list must be built again (the rules changed, or too many points moved for
+   * searching them on their own to pay).
+   */
+  private pairsGood(skin: number): boolean {
+    const K = this.selfKey, k = [this.pos, this.n, this.selfRadius, this.crossRadius, this.panelOf, this.uv, this.seamGroup, this.nearSeam, this.skipPanel, this.garmentOf];
+    let same = K.length === k.length;
+    for (let i = 0; same && i < k.length; i++) same = K[i] === k[i];
+    if (!same) { this.selfKey = k; return false; }
+    const pos = this.pos, ref = this.selfRef, lim = (skin / 2) ** 2, n = this.n, mv = this.mover, list = this.movers;
+    const most = Math.max(64, n >> 5);
+    for (let i = 0; i < this.moverN; i++) mv[list[i]] = 0;
+    let m = 0;
+    for (let i = 0; i < n; i++) {
+      const i3 = i * 3, dx = pos[i3] - ref[i3], dy = pos[i3 + 1] - ref[i3 + 1], dz = pos[i3 + 2] - ref[i3 + 2];
+      if (dx * dx + dy * dy + dz * dz > lim) {
+        if (m === most) { this.moverN = m; return false; }
+        mv[i] = 1; list[m++] = i;
+      }
+    }
+    this.moverN = m;
+    return true;
+  }
+
+  /** may points i and j of one garment collide: -1 no (sewn together, the two sides of a seam, an attachment on its
+   *  host, neighbours on one piece), 0 yes; 1 points of two garments (kept crossRadius apart) */
+  private rule(i: number, j: number, skip2: number): number {
+    const { panelOf, uv, seamGroup, garmentOf, nearSeam, skipPanel } = this;
+    if (garmentOf && garmentOf[i] !== garmentOf[j]) return 1;
+    if (seamGroup && seamGroup[i] === seamGroup[j]) return -1;
+    if (nearSeam && nearSeam[i] && nearSeam[j] && panelOf && panelOf[i] !== panelOf[j]) return -1;
+    if (skipPanel && panelOf && (skipPanel[i] === panelOf[j] || skipPanel[j] === panelOf[i])) return -1;
+    if (panelOf && uv && panelOf[i] === panelOf[j]) {
+      const du = uv[i * 2] - uv[j * 2], dv = uv[i * 2 + 1] - uv[j * 2 + 1];
+      if (du * du + dv * dv < skip2) return -1;
+    }
+    return 0;
+  }
+
+  /**
+   * Spatial hash of cells R wide over the points where they are now (kept until the next build: the movers are looked
+   * up in it); each pair is looked at once, from the point whose cell comes first (its own cell and the 13 after it).
+   */
+  private buildPairs(R: number) {
+    const { pos, n } = this;
+    const R2 = R * R, skip2 = (this.selfRadius * 4) ** 2;
+    const T = 1 << 15, mask = T - 1;
+    const HX = 92837111, HY = 689287499, HZ = 283923481;
+    if (this.hashStart.length !== T + 1) { this.hashStart = new Int32Array(T + 1); this.hashFill = new Int32Array(T); }
+    if (this.hashItems.length !== n) {
+      this.hashItems = new Int32Array(n); this.hashKey = new Int32Array(n); this.hashCell = new Int32Array(n * 3);
+      this.mover = new Uint8Array(n); this.movers = new Int32Array(n);
+    }
+    const start = this.hashStart.fill(0), items = this.hashItems, keys = this.hashKey, cell = this.hashCell;
+    for (let i = 0; i < this.moverN; i++) this.mover[this.movers[i]] = 0;
+    this.moverN = 0;
+    this.cellR = R;
+    for (let i = 0; i < n; i++) {
+      const cx = Math.floor(pos[i * 3] / R), cy = Math.floor(pos[i * 3 + 1] / R), cz = Math.floor(pos[i * 3 + 2] / R);
+      cell[i * 3] = cx; cell[i * 3 + 1] = cy; cell[i * 3 + 2] = cz;
+      const k = ((cx * HX) ^ (cy * HY) ^ (cz * HZ)) & mask;
+      keys[i] = k; start[k]++;
+    }
+    let acc = 0;
+    for (let c = 0; c <= T; c++) { const v = start[c]; start[c] = acc; acc += c < T ? v : 0; }
+    start[T] = n;
+    const fill = this.hashFill.fill(0);
+    for (let i = 0; i < n; i++) items[start[keys[i]] + fill[keys[i]]++] = i;
+    const OFF = HALF_STENCIL;
+    let A = this.pairA, B = this.pairB, X = this.pairX, np = 0;
+    for (let i = 0; i < n; i++) {
+      const i3 = i * 3;
+      const x = pos[i3], y = pos[i3 + 1], z = pos[i3 + 2];
+      const cx = cell[i3], cy = cell[i3 + 1], cz = cell[i3 + 2];
+      for (let o = 0; o < OFF.length; o += 3) {
+        const ox = cx + OFF[o], oy = cy + OFF[o + 1], oz = cz + OFF[o + 2], own = o === 0;
+        const h = ((ox * HX) ^ (oy * HY) ^ (oz * HZ)) & mask;
+        const end = h + 1 < T ? start[h + 1] : n;
+        for (let q = start[h]; q < end; q++) {
+          const j = items[q], j3 = j * 3;
+          // the bucket can hold other cells that hash the same: only this cell's points
+          if (own ? j <= i || cell[j3] !== ox || cell[j3 + 1] !== oy || cell[j3 + 2] !== oz : cell[j3] !== ox || cell[j3 + 1] !== oy || cell[j3 + 2] !== oz) continue;
+          const ex = pos[j3] - x, ey = pos[j3 + 1] - y, ez = pos[j3 + 2] - z;
+          if (ex * ex + ey * ey + ez * ez >= R2) continue;
+          const rl = this.rule(i, j, skip2);
+          if (rl < 0) continue;
+          if (np === A.length) {
+            const m = Math.max(1024, A.length * 2);
+            const A2 = new Int32Array(m), B2 = new Int32Array(m), X2 = new Uint8Array(m);
+            A2.set(A); B2.set(B); X2.set(X); A = A2; B = B2; X = X2;
+            this.pairA = A; this.pairB = B; this.pairX = X;
+          }
+          A[np] = i; B[np] = j; X[np] = rl; np++;
+        }
+      }
+    }
+    this.pairN = np;
+    if (this.selfRef.length !== pos.length) this.selfRef = new Float32Array(pos.length);
+    this.selfRef.set(pos);
+    this.selfBuilds++;
+  }
+  private cellR = 1;
+
+  /** push points i and j apart when closer than the radius their rule gives (rl from rule) */
+  private selfPair(i: number, j: number, rl: number, r2: number, r: number, cr2: number, cr: number) {
+    const pos = this.pos, i3 = i * 3, j3 = j * 3;
+    const ex = pos[j3] - pos[i3], ey = pos[j3 + 1] - pos[i3 + 1], ez = pos[j3 + 2] - pos[i3 + 2];
+    const d2 = ex * ex + ey * ey + ez * ez;
+    if (d2 >= r2 || d2 < 1e-10) return;
+    // two garments of an outfit: the layer contacts keep them on the right side, this only keeps points apart
+    if (rl && d2 >= cr2) return;
+    const wi = this.invMass[i], wj = this.invMass[j];
+    const d = Math.sqrt(d2), w = wi + wj;
+    if (!w) return; // both held in place (an outfit garment waiting to be dressed)
+    const c = ((rl ? cr : r) - d) / d / w;
+    pos[i3] -= ex * c * wi; pos[i3 + 1] -= ey * c * wi; pos[i3 + 2] -= ez * c * wi;
+    pos[j3] += ex * c * wj; pos[j3 + 1] += ey * c * wj; pos[j3 + 2] += ez * c * wj;
+  }
+
+  /**
+   * Keep cloth layers from passing through each other: particles closer than selfRadius are pushed apart (points of
+   * two garments only closer than crossRadius). Goes over the candidate pairs (buildPairs) of the points that stayed
+   * within half the skin of where they were at the build: a pair of them now closer than selfRadius was closer than
+   * selfRadius + skin then, so it is listed. A point that moved further (a mover) is looked up on its own in the
+   * build's hash (its partners that stayed are within selfRadius + skin / 2 of it there), and the movers against each
+   * other. So every pair closer than selfRadius is found, as a fresh search would. The list is built again when too
+   * many points moved. It finds the same pairs as a fresh search but pushes them apart in another order, which can
+   * tip a single garment's drape the other way where it is on a knife edge: singles keep the fresh search (selfSearch).
+   */
   private selfCollide() {
+    if (this.garmentOf) this.selfCollideList(); else this.selfSearch();
+  }
+
+  /** selfCollide for an outfit: the pair list (see selfCollide) */
+  private selfCollideList() {
+    const r = this.selfRadius, r2 = r * r;
+    const cr = Math.min(r, this.crossRadius), cr2 = cr * cr;
+    const skin = SELF_SKIN * r;
+    if (!this.pairsGood(skin)) this.buildPairs(r + skin);
+    this.selfPasses++;
+    const A = this.pairA, B = this.pairB, X = this.pairX, np = this.pairN, mv = this.mover, nm = this.moverN;
+    if (!nm) {
+      for (let p = 0; p < np; p++) this.selfPair(A[p], B[p], X[p], r2, r, cr2, cr);
+      return;
+    }
+    for (let p = 0; p < np; p++) if (!mv[A[p]] && !mv[B[p]]) this.selfPair(A[p], B[p], X[p], r2, r, cr2, cr);
+    const pos = this.pos, list = this.movers, skip2 = (r * 4) ** 2, R = this.cellR;
+    const T = 1 << 15, mask = T - 1, n = this.n;
+    const HX = 92837111, HY = 689287499, HZ = 283923481;
+    const start = this.hashStart, items = this.hashItems, cell = this.hashCell;
+    // a mover against the points that stayed (27 cells round it: the hash is of where they were)
+    for (let k = 0; k < nm; k++) {
+      const i = list[k], i3 = i * 3;
+      const cx = Math.floor(pos[i3] / R), cy = Math.floor(pos[i3 + 1] / R), cz = Math.floor(pos[i3 + 2] / R);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+        const ox = cx + dx, oy = cy + dy, oz = cz + dz;
+        const h = ((ox * HX) ^ (oy * HY) ^ (oz * HZ)) & mask;
+        const end = h + 1 < T ? start[h + 1] : n;
+        for (let q = start[h]; q < end; q++) {
+          const j = items[q], j3 = j * 3;
+          if (mv[j] || cell[j3] !== ox || cell[j3 + 1] !== oy || cell[j3 + 2] !== oz) continue;
+          const ex = pos[j3] - pos[i3], ey = pos[j3 + 1] - pos[i3 + 1], ez = pos[j3 + 2] - pos[i3 + 2];
+          if (ex * ex + ey * ey + ez * ez >= r2) continue;
+          const rl = this.rule(i, j, skip2);
+          if (rl >= 0) this.selfPair(i, j, rl, r2, r, cr2, cr);
+        }
+      }
+    }
+    // movers against each other
+    for (let a = 0; a < nm; a++) for (let b = a + 1; b < nm; b++) {
+      const i = list[a], j = list[b], i3 = i * 3, j3 = j * 3;
+      const ex = pos[j3] - pos[i3], ey = pos[j3 + 1] - pos[i3 + 1], ez = pos[j3 + 2] - pos[i3 + 2];
+      if (ex * ex + ey * ey + ez * ez >= r2) continue;
+      const rl = this.rule(i, j, skip2);
+      if (rl >= 0) this.selfPair(i, j, rl, r2, r, cr2, cr);
+    }
+  }
+
+  /**
+   * selfCollide for a single garment: a fresh search every pass, the pairs pushed apart in the order the search finds
+   * them. A single garment's drape depends on that order (a popped polo collar's tips land on one side or the other
+   * of the placket), so it is kept exactly as it was and only its buffers are reused; the pair list (selfCollideList)
+   * pays for itself on outfits, where garments sleep by shape anyway.
+   */
+  private selfSearch() {
     const { pos, n, panelOf, uv, seamGroup, invMass, garmentOf } = this;
     const r = this.selfRadius, r2 = r * r, skip2 = (r * 4) ** 2;
     const cr = Math.min(r, this.crossRadius), cr2 = cr * cr;
     const T = 1 << 15;
-    if (this.hashStart.length !== T + 1) { this.hashStart = new Int32Array(T + 1); this.hashItems = new Int32Array(n); }
-    if (this.hashItems.length !== n) this.hashItems = new Int32Array(n);
+    if (this.hashStart.length !== T + 1) { this.hashStart = new Int32Array(T + 1); this.hashFill = new Int32Array(T); }
+    if (this.hashItems.length !== n) {
+      this.hashItems = new Int32Array(n); this.hashKey = new Int32Array(n); this.hashCell = new Int32Array(n * 3);
+      this.mover = new Uint8Array(n); this.movers = new Int32Array(n);
+    }
     const start = this.hashStart.fill(0), items = this.hashItems;
     const key = (x: number, y: number, z: number) => ((Math.floor(x / r) * 92837111) ^ (Math.floor(y / r) * 689287499) ^ (Math.floor(z / r) * 283923481)) & (T - 1);
-    const keys = new Int32Array(n);
+    const keys = this.hashKey;
     for (let i = 0; i < n; i++) { keys[i] = key(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); start[keys[i]]++; }
     let acc = 0;
     for (let c = 0; c <= T; c++) { const v = start[c]; start[c] = acc; acc += c < T ? v : 0; }
     start[T] = n;
-    const fill = new Int32Array(T);
+    const fill = this.hashFill.fill(0);
     for (let i = 0; i < n; i++) items[start[keys[i]] + fill[keys[i]]++] = i;
     for (let i = 0; i < n; i++) {
       const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
@@ -390,10 +686,12 @@ export class ClothSim {
       pos[a] += nx * ca; pos[a + 1] += ny * ca; pos[a + 2] += nz * ca;
       if (ct > 0) {
         const l2 = w0 * w0 * im[I[e + 1]] + w1 * w1 * im[I[e + 2]] + w2 * w2 * im[I[e + 3]];
-        for (const [hi, wi] of [[h0, w0 * im[I[e + 1]]], [h1, w1 * im[I[e + 2]]], [h2, w2 * im[I[e + 3]]]] as [number, number][]) {
-          const m = (ct * wi) / l2;
-          pos[hi] -= nx * m; pos[hi + 1] -= ny * m; pos[hi + 2] -= nz * m;
-        }
+        let m = (ct * (w0 * im[I[e + 1]])) / l2;
+        pos[h0] -= nx * m; pos[h0 + 1] -= ny * m; pos[h0 + 2] -= nz * m;
+        m = (ct * (w1 * im[I[e + 2]])) / l2;
+        pos[h1] -= nx * m; pos[h1 + 1] -= ny * m; pos[h1 + 2] -= nz * m;
+        m = (ct * (w2 * im[I[e + 3]])) / l2;
+        pos[h2] -= nx * m; pos[h2 + 1] -= ny * m; pos[h2 + 2] -= nz * m;
       }
       if (fr <= 0) continue;
       // friction: the slide of the particle relative to the triangle under it this substep, tangential part

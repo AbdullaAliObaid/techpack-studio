@@ -250,13 +250,15 @@ export const collarState = (edits?: Pick<Edits, 'collar'>): 'down' | 'up' => (ed
 
 /**
  * Height of the collar stand at centre back (cm from the neckline edge): the roll line, where a collar worn down
- * folds over. Knit collars roll 2.5 cm up; woven collars about 42% of the collar height (2 to 3 cm).
+ * folds over. Knit collars roll 2.5 cm up; woven collars about 38% of the collar height (2 to 3 cm). The anatomy
+ * neck flares out into the trapezius under the collar, so the fall needs that much more length past the stand to
+ * turn down over it and cover the neckline seam (at 42% a 5.5 cm shirt collar's fall stopped short of the seam).
  */
 export function collarRoll(style: StyleId, piece: Piece): number {
   const fam = styleById(migrateGarment(style)).family;
   if (fam === 'polo') return 2.5;
   const cb = piece.points.find((q) => q.key === 'collar.3')?.y ?? Math.max(...piece.points.map((q) => q.y));
-  return Math.min(3, Math.max(2, 0.42 * cb));
+  return Math.min(3, Math.max(2, 0.38 * cb));
 }
 
 /**
