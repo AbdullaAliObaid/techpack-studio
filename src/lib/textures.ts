@@ -81,7 +81,9 @@ export function fabricCanvas(f: Fabric, hex: string): HTMLCanvasElement {
           break;
         }
         case 'leather':
-          k = (blob(x, y) - 0.5) * 0.25 + (blob((x * 4) % S, (y * 4) % S) - 0.5) * 0.12 + n * 0.04;
+          // hide: an even colour with a faint mottle; the grain itself is the 3D bump (detailsWeave.ts). Strong
+          // blotches read as stone on a small trim, worst on black where every step shows as grey speckle
+          k = (blob(x, y) - 0.5) * 0.05 + (blob((x * 4) % S, (y * 4) % S) - 0.5) * 0.025 + n * 0.006;
           break;
         case 'spandex':
           k = ((x + y * 2) % 6 < 2 ? 0.05 : -0.02) + n * 0.03;

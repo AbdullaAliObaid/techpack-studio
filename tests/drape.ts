@@ -230,6 +230,30 @@ if (!only || only === 'collar') {
     }
   }
   {
+    // a leather polo collar (the knit collar's fabric set to leather): leather is not rib, it must not stretch on like
+    // rib (that left it slack and crumpled); it folds as smoothly as the knit collar and stays round the neck
+    const crumple = (G: Garment3D) => {
+      const C = G.panels.find((p) => p.piece.role === 'collar' && !p.attach)!, P = G.sim.pos, o = C.offset, T = C.mesh.tris;
+      const nrm = (t: number) => { const [a, b, c] = [0, 1, 2].map((k) => (o + T[t + k]) * 3); const u = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], v = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]]; const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const l = Math.hypot(...n) || 1; return n.map((x) => x / l); };
+      const seen = new Map<string, number>(); let sum = 0, n = 0;
+      for (let t = 0; t < T.length; t += 3) for (let e = 0; e < 3; e++) {
+        const a = T[t + e], b = T[t + ((e + 1) % 3)], k = a < b ? `${a},${b}` : `${b},${a}`, o2 = seen.get(k);
+        if (o2 === undefined) seen.set(k, t); else { const p = nrm(t), q = nrm(o2); sum += Math.acos(Math.max(-1, Math.min(1, p[0] * q[0] + p[1] * q[1] + p[2] * q[2]))); n++; }
+      }
+      return (sum / n) * 180 / Math.PI;
+    };
+    const plain = makePreset('polo', DEFAULT_BODY);
+    const hide = plain.map((p) => (p.role === 'collar' ? { ...p, fabric: { id: 'leather', color: 0 } } : p));
+    const a = drape('polo', plain, SE('polo', plain, { collar: 'down' }), 'polo knit').G;
+    const r = drape('polo', hide, SE('polo', hide, { collar: 'down' }), 'polo leather');
+    const c = collarCB(r.G), ca = crumple(a), cl = crumple(r.G);
+    const C = r.G.panels.find((p) => p.piece.role === 'collar' && !p.attach)!;
+    let worst = 0;
+    for (let i = C.offset; i < C.offset + C.mesh.uv.length; i++) worst = Math.max(worst, r.G.limits[i]);
+    verdict(r.ok && c.around && c.top - c.seam > 1.2 && cl < ca * 1.15 && worst <= 0.1 + 1e-6,
+      `polo leather collar: round the neck ${c.around}, folded (roll +${c.top.toFixed(1)} over the seam), fold angle ${cl.toFixed(1)} deg vs knit ${ca.toFixed(1)} deg, stretch limit ${(worst * 100).toFixed(0)}% (leather, not rib)`);
+  }
+  {
     // attachments on the collar stay put up and down: a patch on the top collar fall at centre back, embroidery on the stand
     const pieces = makePreset('polo', DEFAULT_BODY);
     const collar = pieces.find((p) => p.role === 'collar')!;

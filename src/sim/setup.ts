@@ -4,7 +4,7 @@
 
 import { cullFor } from './cull';
 import type { GarmentType, Piece } from '../data/presets';
-import { fabricById, fabricThickness } from '../data/fabrics';
+import { fabricById, fabricThickness, WEAVE_BASE } from '../data/fabrics';
 import { attachmentStack, combine, plyOf, reliefOf, reliefPly, stackOf, COUPLING, STACK_CAPS, type Stack } from '../data/stack';
 import { isHatFamily, migrateGarment, styleById, type Style, type StyleId } from '../data/catalog';
 import { COLLAR_TIP, crownArc, derivedGirths, frontOffset, isSplitFront, RIB } from '../data/draft';
@@ -419,7 +419,10 @@ function mechanics(p: Piece, style: Style, opts: { collarUp?: boolean; legacyCol
     return { stretch: Ls, sc: Ls * 0.3 * H2, bc: (0.05 / (Lb * Lb)) * H2, shaped: false, plate: false, gather: 1, foldBend: false };
   }
   const knit = !!style.details.rib;
-  const ribTrim = fab.id === 'rib' || (knit && (p.role === 'neckband' || p.role === 'cuff' || (p.role === 'collar' && style.family === 'polo')));
+  // hide (leather, suede, faux leather) never behaves as rib, whatever trim of a knit it is cut for: it does not stretch
+  // on, so a leather polo collar treated as rib went slack and wavy
+  const hide = WEAVE_BASE[fab.weave as keyof typeof WEAVE_BASE] === 'leather';
+  const ribTrim = fab.id === 'rib' || (knit && !hide && (p.role === 'neckband' || p.role === 'cuff' || (p.role === 'collar' && style.family === 'polo')));
   if (ribTrim) {
     // rib is cut short and stretched on: it may stretch a lot, and springs back about as hard as the body fabric
     stretch = Math.max(stretch, 0.5);

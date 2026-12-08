@@ -59,7 +59,9 @@ const LOOKS: Record<WeaveKind, Omit<WeaveLook, 'kind'>> = {
   wool: { periodCm: 6, bump: 1.0, lum: 0 },
   poly: { periodCm: 6, bump: 0.2, lum: 0, sheen: 0.25, sheenRoughness: 0.5, sheenLift: 0.5 },
   jersey: { periodCm: 6, bump: 0.7, lum: 0 },
-  leather: { periodCm: 4, bump: 1.5, lum: 0, clearcoat: 0.12 },
+  // grain at its real size: pebbles about 2 mm across (46 cells per 1.5 cm tile), a shallow bump, and a soft satin
+  // sheen. A 4 cm tile with a deep bump made 6 mm craters, which on a small trim (a collar) looked like rock
+  leather: { periodCm: 1.5, bump: 0.45, lum: 0, roughness: 0.48, clearcoat: 0.3, sheen: 0.2, sheenRoughness: 0.45, sheenLift: 0.25 },
   spandex: { periodCm: 6, bump: 0.3, lum: 0, sheen: 0.3, sheenRoughness: 0.45, sheenLift: 0.4 },
   corduroy: { periodCm: 6, bump: 2.6, lum: 0.5, roughness: 1 },
   rib: { periodCm: 6, bump: 1.8, lum: 0.3, roughness: 0.95 },
