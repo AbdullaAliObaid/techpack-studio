@@ -1233,7 +1233,8 @@ function PieceView(props: {
             </>
           )}
           {patterned && <AttachmentCloth id={a.id} fabric={fabric} align={a.alignPattern ? fr : undefined} />}
-          <g transform={hw && a.hardware?.type !== 'zipper' && Math.max(a.w, a.h) * k < 12 ? `scale(${px(12) / Math.max(a.w, a.h, 1e-3)})` : undefined}><ArtworkGroup a={a} fill={hex} /></g>
+          {/* a single trim too small to see is drawn at a fixed screen size; a row keeps its spacing so it stays on its piece */}
+          <g transform={hw && a.hardware?.type !== 'zipper' && (a.hardware?.count ?? 1) <= 1 && Math.max(a.w, a.h) * k < 12 ? `scale(${px(12) / Math.max(a.w, a.h, 1e-3)})` : undefined}><ArtworkGroup a={a} fill={hex} /></g>
           {showLine && (
             hw || letters
               ? <rect x={-a.w / 2} y={-a.h / 2} width={a.w} height={a.h} fill="none" stroke={stroke} strokeWidth={px(on ? 2.2 : 1.2)} strokeDasharray={dash} strokeLinecap="round" pointerEvents="none" opacity={on ? 1 : 0.55} />

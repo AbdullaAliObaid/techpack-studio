@@ -115,6 +115,10 @@ export class Locator {
 
 /** +1 or -1 per panel: which way the triangle normals face to point away from the panel centre (outward). */
 export function outwardSigns(panels: PanelInst[], pos: Float32Array): number[] {
+  // the garment's vertical axis (mean of every particle, across): a nearly flat panel faces away from it
+  let gx = 0, gz = 0, gn = 0;
+  for (const P of panels) for (let i = 0; i < P.mesh.uv.length; i++) { gx += pos[(P.offset + i) * 3]; gz += pos[(P.offset + i) * 3 + 2]; gn++; }
+  gx /= gn || 1; gz /= gn || 1;
   return panels.map((P) => {
     const { tris, uv } = P.mesh;
     const n = uv.length, o = P.offset;
@@ -133,6 +137,19 @@ export function outwardSigns(panels: PanelInst[], pos: Float32Array): number[] {
       const mx = (pos[a] + pos[b] + pos[c]) / 3 - cx, my = (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3 - cy, mz = (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3 - cz;
       const ml = Math.hypot(mx, my, mz) || 1;
       vote += (nx * mx + ny * my + nz * mz) / (L * ml);
+    }
+    if (!brim && Math.abs(vote) < 0.35 * (tris.length / 3)) {
+      // nearly flat (a placket strip): its own middle says nothing about its sides (same rule as signOf in setup.ts)
+      vote = 0;
+      for (let t = 0; t < tris.length; t += 3) {
+        const a = (o + tris[t]) * 3, b = (o + tris[t + 1]) * 3, c = (o + tris[t + 2]) * 3;
+        const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
+        const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+        const nx = uy * vz - uz * vy, nz = ux * vy - uy * vx;
+        const L = Math.hypot(nx, uz * vx - ux * vz, nz) || 1;
+        const mx = (pos[a] + pos[b] + pos[c]) / 3 - gx, mz = (pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3 - gz;
+        vote += (nx * mx + nz * mz) / (L * (Math.hypot(mx, mz) || 1));
+      }
     }
     return vote >= 0 ? 1 : -1;
   });

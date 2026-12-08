@@ -28,7 +28,7 @@ import { labelSewing, labelSize } from '../src/data/labels';
 import { outwardSignsHosted } from '../src/sim/detailsAttach';
 import { piecesToDxf } from '../src/lib/exportDxf';
 import { shapePolygon, attachmentPolygons, SHAPE_IDS } from '../src/lib/shapes';
-import { attachmentReport, cutList, hardwareMarks, labelReport, pleatReport, trimsReport } from '../src/lib/specs';
+import { attachmentOutline, attachmentReport, cutList, hardwareMarks, labelReport, pleatReport, trimsReport } from '../src/lib/specs';
 import type { Attachment, Hardware, Label } from '../src/data/edits';
 import { assemble, trimWeight, ZIP_TEETH } from '../src/sim/setup';
 import { meshPanel, seamPath } from '../src/sim/panels';
@@ -875,7 +875,7 @@ console.log(`ok   all ${CATALOG.length} styles keep their point keys across bodi
   console.log('\n== reshaped outlines ==');
   const yes = (name: string, cond: boolean, info = '') => { if (!cond) fails++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${info ? '  ' + info : ''}`); };
   const { moveOutlinePoint, insertOutlinePoint, removeOutlinePoint, editPoints, outlineEditable } = await import('../src/data/attachOutline');
-  const { attachmentOutline, fabricBom } = await import('../src/lib/specs');
+  const { fabricBom } = await import('../src/lib/specs');
   const { layoutEntries, outlinePointsOn } = await import('../src/components/sides');
   const polyArea = (p: { x: number; y: number }[]) => Math.abs(p.reduce((t, a, i) => { const b = p[(i + 1) % p.length]; return t + a.x * b.y - b.x * a.y; }, 0) / 2);
   const pieces = makePreset('jeans', DEFAULT_BODY);
@@ -917,6 +917,46 @@ console.log(`ok   all ${CATALOG.length} styles keep their point keys across bodi
   yes('on the chart the right leg shows the mirror image', wpts.length === 2 && wpts[0].every((q, i) => Math.abs(q.x + wpts[1][i].x) < 1e-6 && Math.abs(q.y - wpts[1][i].y) < 1e-6));
 }
 
+
+// ---- style hardware sits on its piece ----
+console.log('\n== style hardware on its piece ==');
+{
+  const yes = (name: string, cond: boolean, info = '') => { if (!cond) fails++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${info ? '  ' + info : ''}`); };
+  for (const st of CATALOG.map((c) => c.id)) {
+    const p = freshProject(st as never);
+    const bad: string[] = [];
+    let n = 0;
+    for (const piece of p.pieces) {
+      const poly = samplePoly(piece.points);
+      for (const m of hardwareMarks(piece, p.edits)) {
+        for (const q of [...m.points.map((z) => z.at), ...(m.slots ?? []).flat()]) { n++; if (!pointInPoly(poly, q)) bad.push(`${m.name} (${q.x.toFixed(1)}, ${q.y.toFixed(1)}) off ${piece.name}`); }
+      }
+    }
+    for (const a of p.edits!.attachments.filter((z) => z.builtin && z.kind === 'hardware' && (z.hardware?.count ?? 1) > 1)) {
+      const host = p.pieces.find((q) => q.id === a.pieceId)!, poly = samplePoly(host.points);
+      const box = attachmentOutline(a, 8);
+      if (!box.every((q) => pointInPoly(poly, q))) bad.push(`${a.name} box ${a.w.toFixed(1)} x ${a.h.toFixed(1)} past ${host.name}`);
+    }
+    if (n) yes(`${st}: every built-in hardware slot lies inside its host piece (${n} points)`, !bad.length, bad.slice(0, 3).join('; '));
+  }
+  // 3D: the buttons face out from the body (a flat placket strip used to take its sides from its own middle and put
+  // the buttons on its inside, where only their dark holes poked through the cloth)
+  for (const st of ['polo', 'button-up']) {
+    const p = freshProject(st as never);
+    const G = build(st, p.pieces, p.edits!);
+    const hm = buildHardware(G, p.edits!.attachments, Array.from(G.panelSign));
+    const pos = G.sim.pos, out: number[] = [];
+    for (let i = 0; i < hm.count; i++) {
+      const [a, b, c] = [0, 1, 2].map((k) => hm.tri[i * 3 + k] * 3);
+      const e1 = [pos[b] - pos[a], pos[b + 1] - pos[a + 1], pos[b + 2] - pos[a + 2]], e2 = [pos[c] - pos[a], pos[c + 1] - pos[a + 1], pos[c + 2] - pos[a + 2]];
+      const nz = e1[0] * e2[1] - e1[1] * e2[0], L = Math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], nz) || 1;
+      out.push((nz / L) * hm.sign[i]);
+    }
+    const P = G.panels.filter((q) => q.piece.role === (st === 'polo' ? 'placket' : 'front') && !q.attach);
+    yes(`${st}: the ${hm.count} buttons face out from the chest, on the strip that laps over`, hm.count > 0 && out.every((v) => v > 0.8), out.map((v) => v.toFixed(2)).join(' '));
+    yes(`${st}: the two mirrored copies take opposite winding signs`, P.length === 2 && G.panelSign[G.panels.indexOf(P[0])] === -G.panelSign[G.panels.indexOf(P[1])]);
+  }
+}
 
 // ---- deleting drafted points ----
 console.log('\n== deleting points ==');

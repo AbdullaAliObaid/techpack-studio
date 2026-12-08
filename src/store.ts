@@ -25,7 +25,7 @@ import type { Band, StitchEdit } from './data/edits';
 import { addSpots, addStroke, extendStroke, newStroke, removeLast, typicalSpots, EMPTY_FINISH } from './data/finish';
 import { noticeCoveredArtwork, withOrder } from './components/layerOrder';
 import { deleteOutfit as removeSavedOutfit, listOutfits, listProjects, saveOutfit, saveProject } from './lib/projects';
-import { builtinKey, buttonholeSet, matchingTrim, regradeBuiltins, restoreBuiltins, styleEdits, upgradeFront, withBuiltins, type ButtonholeOpts } from './data/construction';
+import { builtinKey, fitRowBoxes, buttonholeSet, matchingTrim, regradeBuiltins, restoreBuiltins, styleEdits, upgradeFront, withBuiltins, type ButtonholeOpts } from './data/construction';
 
 /** undo history entry: pattern pieces plus garment edits */
 export interface Snapshot { pieces: Piece[]; edits?: Edits; notes?: Note[] }
@@ -516,7 +516,7 @@ export function migrateProject(p: Project): Project {
   let edits = p.edits ? { ...EMPTY_EDITS, ...Object.fromEntries(Object.entries(p.edits).filter(([, v]) => v !== undefined)) } as Edits : p.edits;
   // cut text from before the letters were traced from the real font: trace them now (lazily, once, on the main thread)
   if (edits?.attachments?.some((a) => a.outline === 'shape' && a.shape === 'text')) edits = { ...edits, attachments: edits.attachments.map(withTextRings) };
-  return withCollar(withBuiltins(upgradeFront({ ...p, edits, garment: migrateGarment(p.garment), linkPattern: p.linkPattern ?? true })));
+  return withCollar(fitRowBoxes(withBuiltins(upgradeFront({ ...p, edits, garment: migrateGarment(p.garment), linkPattern: p.linkPattern ?? true }))));
 }
 
 export interface Upgrade {

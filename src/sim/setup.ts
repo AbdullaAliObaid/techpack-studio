@@ -944,6 +944,8 @@ export function assemble(type: GarmentType, pieces0: Piece[], body: Body, spacin
    * A collar: the top collar, which faces the neck on the stand (it rolls over to be the top of the fall).
    */
   const signs = new Map<PanelInst, number>();
+  /** panels too flat for their own middle to tell their sides apart (signOf decides them by the body axis) */
+  const flat = new Set<PanelInst>();
   const signOf = (P: PanelInst & { place: Placer }) => {
     let sg = signs.get(P);
     if (sg !== undefined) return sg;
@@ -952,7 +954,7 @@ export function assemble(type: GarmentType, pieces0: Piece[], body: Body, spacin
     const collarP = P.piece.role === 'collar' && !P.attach;
     const roll = collarP ? collarRoll(style.id, P.piece) : 0;
     const c = centreOf(P), cz = f.neckRing(f.neckH + 1).cz ?? 0;
-    let vote = 0, any = false;
+    let vote = 0, any = false, nt = 0;
     for (const pass of collarP ? [0, 1] : [1]) {
       for (let t = 0; t < tris.length; t += 3) {
         const a = X[tris[t]], b = X[tris[t + 1]], d = X[tris[t + 2]];
@@ -962,9 +964,21 @@ export function assemble(type: GarmentType, pieces0: Piece[], body: Body, spacin
         if (collarP) { const r: V3 = [m[0], 0, m[2] - cz]; vote -= dot3(n, r) / (L * (len3(r) || 1)); } // neck side
         else if (P.piece.role === 'brim') vote += n[1] / L;
         else { const r = sub3(m, c); vote += dot3(n, r) / (L * (len3(r) || 1)); }
-        any = true;
+        any = true; nt++;
       }
       if (any) break;
+    }
+    if (!collarP && P.piece.role !== 'brim' && nt && Math.abs(vote) < 0.35 * nt) {
+      // a nearly flat panel (a placket strip, a small trim): its own middle says nothing about its sides, so its
+      // outside faces away from the body's vertical axis
+      flat.add(P);
+      vote = 0;
+      for (let t = 0; t < tris.length; t += 3) {
+        const a = X[tris[t]], b = X[tris[t + 1]], d = X[tris[t + 2]];
+        const n = cross(sub3(b, a), sub3(d, a)), L = len3(n) || 1;
+        const r: V3 = [(a[0] + b[0] + d[0]) / 3, 0, (a[2] + b[2] + d[2]) / 3 - cz];
+        vote += dot3(n, r) / (L * (len3(r) || 1));
+      }
     }
     sg = vote >= 0 ? 1 : -1;
     signs.set(P, sg);
@@ -980,8 +994,8 @@ export function assemble(type: GarmentType, pieces0: Piece[], body: Body, spacin
     const p: V3 = [0, 1, 2].map((k) => P[0][k] * L.w[0] + P[1][k] * L.w[1] + P[2][k] * L.w[2]) as V3;
     let n = cross(sub3(P[1], P[0]), sub3(P[2], P[0]));
     const out = sub3(p, centreOf(H));
-    if (H.piece.role === 'collar' && len3(n) >= 1e-6) {
-      // a collar folds over itself: the side comes from the winding, not from the middle of the panel
+    if ((H.piece.role === 'collar' || (signOf(H), flat.has(H))) && len3(n) >= 1e-6) {
+      // a collar folds over itself, a flat strip has no middle to face away from: the side comes from the winding
       n = scale3(n, signOf(H) / len3(n));
     } else {
       if (len3(n) < 1e-6) n = out;

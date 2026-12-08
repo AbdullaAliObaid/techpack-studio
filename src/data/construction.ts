@@ -42,7 +42,27 @@ const base = (name: string, pieceId: string, x: number, y: number, extra: Partia
 /** A row of buttons (or buttonholes) down a line at x from y0 to y1, as one attachment. */
 function buttonRow(name: string, pieceId: string, x: number, y0: number, y1: number, n: number, hw: Hardware, extra: Partial<Attachment>): NewAttachment {
   const spacing = n > 1 ? (y1 - y0) / (n - 1) : 0;
-  return base(name, pieceId, x, (y0 + y1) / 2, { rotation: 90, hardware: { ...hw, count: n, spacing }, ...extra });
+  const hardware = { ...hw, count: n, spacing };
+  return base(name, pieceId, x, (y0 + y1) / 2, { rotation: 90, hardware, ...rowBox(hardware), ...extra });
+}
+
+/**
+ * The box a row of trims takes (cm, along the row x across y): first to last trim plus one trim. The chart draws a
+ * trim too small to see at a fixed size on screen by scaling its box, so a row needs its real box or it is blown up
+ * off its piece.
+ */
+export function rowBox(hw: Pick<Hardware, 'count' | 'spacing' | 'size'>): { w: number; h: number } {
+  const n = Math.max(1, Math.round(hw.count ?? 1)), sp = hw.spacing ?? Math.max(1.5, hw.size * 2);
+  const d = buttonholeLength(Math.max(0.2, hw.size));
+  return { w: (n - 1) * sp + d, h: d };
+}
+
+/** Style rows of trims saved with the old 1 x 1 cm box get their real box (see rowBox). */
+export function fitRowBoxes<T extends { edits?: Edits }>(p: T): T {
+  const e = p.edits;
+  const bad = (a: Attachment) => a.builtin && a.kind === 'hardware' && a.hardware && a.hardware.type !== 'zipper' && (a.hardware.count ?? 1) > 1 && a.w === 1 && a.h === 1;
+  if (!e?.attachments.some(bad)) return p;
+  return { ...p, edits: { ...e, attachments: e.attachments.map((a) => (bad(a) ? { ...a, ...rowBox(a.hardware!) } : a)) } };
 }
 
 /**
