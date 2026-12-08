@@ -1653,6 +1653,8 @@ export function assemble(type: GarmentType, pieces0: Piece[], body: Body, spacin
     // and the speed it left with threw it up off the head once gravity came on. It came down hard and off centre, and
     // with a label or patch on it (a cap, a five panel) slid off the head. While sewn the hat's mean height is held at
     // its start and it may not gather speed upward.
+    // Sideways too: a label sewn to one crown panel pulls the closing crown to that side, and on the anatomy head the
+    // speed it left with carried the hat 5 cm off centre and then off the head. While sewn it gathers no sideways speed.
     let y0 = NaN;
     sim.frameHook = () => {
       if (sim.frames > sim.sewFrames) return;
@@ -1662,9 +1664,10 @@ export function assemble(type: GarmentType, pieces0: Piece[], body: Body, spacin
       y /= sim.n;
       if (Number.isNaN(y0)) y0 = y;
       const up = y - y0;
-      let vy = 0;
-      for (let i = 1; i < V.length; i += 3) vy += V[i];
-      vy /= sim.n;
+      let vx = 0, vy = 0, vz = 0;
+      for (let i = 0; i < V.length; i += 3) { vx += V[i]; vy += V[i + 1]; vz += V[i + 2]; }
+      vx /= sim.n; vy /= sim.n; vz /= sim.n;
+      for (let i = 0; i < V.length; i += 3) { V[i] -= vx; V[i + 2] -= vz; }
       if (up > 0) for (let i = 1; i < P.length; i += 3) P[i] -= up;
       // the last sewing frame: pulled down on to the head the way it is put on (friction on the sides holds a hat
       // that is only set on the head a little proud of it)
