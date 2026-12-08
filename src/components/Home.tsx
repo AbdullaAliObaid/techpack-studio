@@ -13,6 +13,7 @@ import { NewOutfitSheet, OutfitThumb } from './Outfits';
 import { deleteOutfit, exportProjectFile, importTechitFile, installOutfitFallback, listOutfits, saveOutfit, shareProjects } from './uiData';
 import { saveProject } from '../lib/projects';
 import { uid } from '../lib/units';
+import { SharedProjects, openMarket } from './Market';
 
 /* Home: the start screen, like the one in Photoshop or Procreate. A big New project card on one side,
    your projects on the other. */
@@ -124,6 +125,7 @@ export default function Home() {
       <header className="home-bar">
         <div className="home-brand"><Mark size={22} /><span>tech-it</span></div>
         <div className="home-bar-end">
+        <button className="btn" onClick={openMarket} title="Buy and sell patterns"><Icon name="tag" size={16} /> Marketplace</button>
         <button className="btn" onClick={() => fileRef.current?.click()} title="Open a .techit file someone shared with you"><Icon name="folder" size={16} /> Import</button>
         <input ref={fileRef} type="file" accept=".techit,application/json" multiple hidden aria-label="Import a .techit file" onChange={(e) => { void importFiles(e.target.files); e.target.value = ''; }} />
         <button className="btn" onClick={() => { void backUpAll(); }} title="Save every project in one file"><Icon name="folder" size={16} /> Back up all projects</button>
@@ -219,6 +221,8 @@ export default function Home() {
               })}
             </ul>
           )}
+
+          <SharedProjects />
 
           {broken.length > 0 && (
             <section className="imported" aria-labelledby="brk-h">

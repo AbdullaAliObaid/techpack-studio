@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useStore, usePick } from '../store';
 import { BODY_FIELDS, SKIN_TONES, limbGirths } from '../three/body';
+import { MAIN_ESTIMATED, isUserSet } from '../data/bodyEstimate';
 import { fromUnit, toUnit } from '../lib/units';
 import Icon from './Icon';
 import { Row, Switch } from './controls';
@@ -11,20 +12,25 @@ export function BodyFields({ advanced }: { advanced: boolean }) {
   const { project, units, setBody } = usePick('project', 'units', 'setBody');
   const body = project.body;
   const est = limbGirths(body) as Record<string, number>;
-  const step = units === 'cm' ? 0.5 : 0.25;
   return (
     <>
-      {BODY_FIELDS.filter((f) => !!f.advanced === advanced).map((f) => {
+      {BODY_FIELDS.filter((f) => !!f.advanced === advanced && (!f.sex || f.sex === (body.sex ?? 'male'))).map((f) => {
         const typed = body[f.key] as number | undefined;
         const cm = typed ?? est[f.key];
-        const v = toUnit(cm, units);
+        // height, chest, waist and hips are always typed; everything else can be left to the estimate
+        const optional = f.advanced || (MAIN_ESTIMATED as readonly string[]).includes(f.key);
+        const estimated = optional && !isUserSet(body, f.key);
+        const u = f.deg ? '°' : units;
+        const step = f.deg ? 0.5 : units === 'cm' ? 0.5 : 0.25;
+        const to = (v: number) => (f.deg ? v : toUnit(v, units)), from = (v: number) => (f.deg ? v : fromUnit(v, units));
+        const v = to(cm);
         return (
           <div className="field" key={f.key}>
             <div className="field-top">
               <label htmlFor={`body-${f.key}`}>
                 {f.label}
-                {f.advanced && typed === undefined && <span className="est"> estimated</span>}
-                {f.advanced && typed !== undefined && (
+                {estimated && <span className="est"> Estimated</span>}
+                {optional && !estimated && (
                   <button className="clear" title="Go back to the estimate" aria-label={`Use the estimate for ${f.label}`} onClick={() => setBody(f.key, undefined)}><Icon name="close" size={12} /></button>
                 )}
               </label>
@@ -33,17 +39,17 @@ export function BodyFields({ advanced }: { advanced: boolean }) {
                   id={`body-${f.key}`}
                   type="number"
                   step={step}
-                  value={Number(v.toFixed(units === 'cm' ? 1 : 2))}
+                  value={Number(v.toFixed(units === 'cm' || f.deg ? 1 : 2))}
                   onChange={(e) => {
                     const n = parseFloat(e.target.value);
-                    if (!isNaN(n)) setBody(f.key, Math.min(f.max, Math.max(f.min, fromUnit(n, units))));
+                    if (!isNaN(n)) setBody(f.key, Math.min(f.max, Math.max(f.min, from(n))));
                   }}
                 />
-                <span>{units}</span>
+                <span>{u}</span>
               </div>
             </div>
-            <input type="range" aria-label={`${f.label} slider`} min={toUnit(f.min, units)} max={toUnit(f.max, units)} step={step} value={v}
-              onChange={(e) => setBody(f.key, fromUnit(parseFloat(e.target.value), units))} />
+            <input type="range" aria-label={`${f.label} slider`} min={to(f.min)} max={to(f.max)} step={step} value={v}
+              onChange={(e) => setBody(f.key, from(parseFloat(e.target.value)))} />
           </div>
         );
       })}

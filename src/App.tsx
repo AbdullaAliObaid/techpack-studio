@@ -28,6 +28,8 @@ import DesignLibrary from './components/DesignLibrary';
 import DesignSide from './components/DesignSide';
 import { TechPackPanel, WorkspaceBar, useWorkspaceKeys } from './components/Workspaces';
 import { isWorkspace, newDesign, normaliseWorkspace, readWorkspaceMap } from './components/designDoc';
+import { MarketRoot } from './components/Market';
+import { isReadOnly, useReadOnly } from './lib/market/session';
 
 installOutfitFallback();
 
@@ -62,6 +64,12 @@ export default function App() {
   const designMode = useStore((s) => s.designMode);
   const inOutfit = !!useOutfit();
   const projectId = useStore((s) => s.project.id);
+  // a shared project someone else is editing (or that you may only view): the editing tools ignore input
+  const readOnly = useReadOnly();
+  useEffect(() => {
+    const els = document.querySelectorAll<HTMLElement>('.editor-shell .pattern-slot, .editor-shell .dz-slot, .editor-shell .inspector-head, .editor-shell .inspector-body, .editor-shell .ws-bar');
+    els.forEach((el) => { if (readOnly) el.setAttribute('inert', ''); else el.removeAttribute('inert'); });
+  }, [readOnly, workspace, designMode]);
   useWorkspaceKeys();
   // each project remembers its own workspace; a new project starts a fresh design
   useEffect(() => {
@@ -95,6 +103,7 @@ export default function App() {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const st = useStore.getState();
       if (st.screen !== 'editor') return; // Home and the New flow own the keyboard
+      if (isReadOnly()) return; // shared project held by someone else
       const mod = e.metaKey || e.ctrlKey;
       const chartOn = st.workspace !== 'techpack' && !(st.workspace === 'design' && st.designMode === 'patch');
       if (!chartOn && !(mod && ['z', 'y'].includes(e.key.toLowerCase()))) return; // the patch designer and the tech pack handle their own keys
@@ -171,7 +180,7 @@ export default function App() {
       <TopBar />
       <WorkspaceBar />
       {workspace === 'outfit' && <OutfitBar />}
-      <main className="workspace" data-ws={workspace} data-dm={designMode}>
+      <main className="workspace" data-ws={workspace} data-dm={designMode} data-readonly={readOnly || undefined}>
         <div
           className="canvases"
           onPointerMove={(e) => {
@@ -214,6 +223,7 @@ export default function App() {
       <div className="layer new-layer" data-state={screen === 'new' ? 'active' : screen === 'home' ? 'right' : 'gone'} data-from={newFrom} {...inertIf(screen !== 'new')}>
         <NewFlow />
       </div>
+      <MarketRoot />
       <Notices />
     </div>
   );

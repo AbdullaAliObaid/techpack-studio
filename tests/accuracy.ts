@@ -1,10 +1,12 @@
 // Run: npx tsx tests/accuracy.ts
-import { bodyFrame, perimeter, tapePerimeter, DEFAULT_BODY, FEMALE_BODY, MALE_BODY, type Body } from '../src/three/body';
+import { bodyFrame, perimeter, tapePerimeter, limbGirths, BODY_FIELDS, DEFAULT_BODY, FEMALE_BODY, MALE_BODY, type Body } from '../src/three/body';
+import { bodyFromCore, estimateMain, isUserSet, setMeasurement } from '../src/data/bodyEstimate';
+import { TAPE_BODIES, tapeBody } from './bodyTape';
 import { NBONES } from '../src/sim/pose';
 import { makePreset } from '../src/data/presets';
 import { draft, regradePoints, EASE, crownArc, derivedGirths, FITS, RIB, neckBase, isSplitFront } from '../src/data/draft';
 import { CATALOG, migrateGarment, styleById } from '../src/data/catalog';
-import { freshProject, migrateProject, useStore } from '../src/store';
+import { freshProject, migrateProject, upgradeProject, useStore } from '../src/store';
 import { BUILTIN_VERSION, buttonholeLength, buttonholeOutline, buttonholeSet, buttonholeSlots, stitchLines } from '../src/data/construction';
 import { buildHardware } from '../src/sim/detailsHardware';
 import { buildDetails } from '../src/sim/details';
@@ -56,7 +58,7 @@ for (const [name, b] of Object.entries(bodies)) {
   check('mesh waist girth', tape(f.torsoRing(f.waistH)), b.waist);
   check('mesh hip girth', tape(f.torsoRing(f.hipH)), b.hips);
   check('mesh neck girth', tape(f.neckRing(f.neckMeasureH)), b.neck);
-  check('crown height', f.neckH + 0.029 * f.H + f.headH, b.height);
+  check('crown height', f.headY + f.headH, b.height);
   check('crotch height (inseam)', f.crotchH, b.inseam);
   check('shoulder point to point', 2 * f.acromion.x, b.shoulder);
   check('shoulder point to wrist (arm)', Math.hypot(f.acromion.x - f.wrist.x, f.acromion.y - f.wrist.y), b.arm);
@@ -196,6 +198,47 @@ for (const [name, b] of Object.entries(bodies)) {
       check(`${g} leg pieces + waistband reach the waist`, legTop + E.waistband + (E.riseDrop ?? 0), f.waistH, 1.2);
     }
   }
+}
+
+// tape measure of the rendered body at every landmark, for the fit models and four quite different builds
+console.log('\n== body tape measure (every girth and length, within 0.5 cm) ==');
+for (const [name, b] of TAPE_BODIES) {
+  for (const r of tapeBody(b)) check(`${name}: ${r.name}`, r.got, r.want, r.tol);
+}
+
+// minimal inputs: everything else estimated, user values never overwritten, old bodies keep their numbers
+console.log('\n== body estimates ==');
+{
+  const ok = (name: string, cond: boolean, info = '') => { if (!cond) fails++; console.log(`${cond ? 'ok  ' : 'FAIL'} ${name}${info ? '  ' + info : ''}`); };
+  const RANGE: Record<string, [number, number]> = {};
+  for (const f of BODY_FIELDS) RANGE[f.key] = [f.min, f.max];
+  for (const [sex, core] of [['male', { sex: 'male' as const, height: 178, chest: 102, waist: 86, hips: 101 }], ['female', { sex: 'female' as const, height: 164, chest: 92, waist: 72, hips: 100 }]] as const) {
+    const b = bodyFromCore(core), all = { ...limbGirths(b), shoulder: b.shoulder, arm: b.arm, inseam: b.inseam, neck: b.neck } as Record<string, number>;
+    const bad = BODY_FIELDS.filter((f) => !['height', 'chest', 'waist', 'hips'].includes(f.key) && !(all[f.key] >= RANGE[f.key][0] && all[f.key] <= RANGE[f.key][1]));
+    ok(`${sex}: 5 inputs fill every measurement in a plausible range`, bad.length === 0, bad.map((f) => `${f.key} ${all[f.key]}`).join(', '));
+    ok(`${sex}: the four main estimates are marked estimated`, JSON.stringify(b.est) === JSON.stringify(['shoulder', 'arm', 'inseam', 'neck']));
+    // typing a value makes it the user's own: later changes to the main inputs never move it
+    let t = setMeasurement(b, 'shoulder', 47.5);
+    t = setMeasurement(t, 'height', core.height + 10);
+    ok(`${sex}: a typed shoulder stays put when the height changes`, t.shoulder === 47.5 && isUserSet(t, 'shoulder'));
+    ok(`${sex}: estimated arm follows the new height`, t.arm === estimateMain(t).arm && t.arm > b.arm);
+    t = setMeasurement(t, 'thigh', 61);
+    t = setMeasurement(t, 'hips', core.hips + 6);
+    ok(`${sex}: a typed thigh stays put when the hips change`, t.thigh === 61);
+    t = setMeasurement(t, 'shoulder', undefined);
+    ok(`${sex}: clearing the shoulder goes back to its estimate`, t.shoulder === estimateMain(t).shoulder && !isUserSet(t, 'shoulder'));
+  }
+  // presets equal their own estimates, so marking them estimated changes no number
+  for (const p of [MALE_BODY, FEMALE_BODY]) {
+    const e = estimateMain(p);
+    ok(`${p.sex} preset main measurements are its estimates`, e.shoulder === p.shoulder && e.arm === p.arm && e.inseam === p.inseam && e.neck === p.neck, JSON.stringify(e));
+  }
+  // an old saved body (no est list) keeps every typed number exactly, even when another input changes
+  const old = { height: 181, chest: 97, waist: 83, hips: 99, shoulder: 44.5, arm: 63.5, inseam: 83, neck: 40.5, thigh: 58 };
+  const up = upgradeProject(JSON.parse(JSON.stringify({ ...freshProject('basic-tee'), body: old }))).project!.body;
+  ok('old saved body keeps its typed numbers', (['height', 'chest', 'waist', 'hips', 'shoulder', 'arm', 'inseam', 'neck', 'thigh'] as const).every((k) => up[k] === old[k]) && !up.est);
+  const moved = setMeasurement(up, 'height', 185);
+  ok('old saved body: changing height leaves shoulder, arm, inseam and neck alone', moved.shoulder === 44.5 && moved.arm === 63.5 && moved.inseam === 83 && moved.neck === 40.5);
 }
 
 // female fit model: bust shape, mesh sanity, skin weights of the 11-bone rig
